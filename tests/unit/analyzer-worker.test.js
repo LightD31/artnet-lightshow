@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import os from 'node:os';
 import path from 'node:path';
 import AnalyzerWorker from '../../src/analyzer-worker.ts';
 import { settings } from '../../src/server/settings.ts';
@@ -14,6 +15,18 @@ test('analyses are dispatched and resolved', async () => {
   const w = worker('ok');
   try {
     assert.deepStrictEqual(await w.analyze('/tmp/a.wav', null), { bpm: 128, source: '/tmp/a.wav' });
+  } finally { w.shutdown(); }
+});
+
+// It keeps every core but one busy, and the render thread must not queue for
+// one of them.
+test('the worker runs at a lower priority than the show', () => {
+  const w = worker('ok');
+  try {
+    w.prewarm();
+    // The higher the number, the more it yields. Never above the priority the
+    // tests themselves were started at, which may already be lowered.
+    assert.ok(os.getPriority(w._proc.pid) >= os.constants.priority.PRIORITY_BELOW_NORMAL);
   } finally { w.shutdown(); }
 });
 

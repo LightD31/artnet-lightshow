@@ -108,7 +108,9 @@ The worker protocol is one JSON object per line each way:
 
 One request in flight at a time — the analysis already saturates the CPU across
 BLAS and its own thread pools, so serving two would make both slower.
-`src/analyzer-worker.js` owns the queue, the priority ordering and the timeout.
+`src/analyzer-worker.ts` owns the queue, the priority ordering and the timeout.
+It starts the process at a lower priority than the show, so that a frame does not
+wait for a core while a track is analysed.
 
 Requests are served by priority band — `current`, then `high`, then `normal` —
 and within a band by playback-queue position: the order the listener will hear
