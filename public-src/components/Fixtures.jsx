@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import { dmxSig, emitOverride, emitFixture, pick } from '../state.js';
-import { fixtureOutputColor, fixtureCellColors, hueBridgeLabel, deviceLabel } from '../utils.js';
+import { fixtureOutputColor, fixtureStripColors, hueBridgeLabel, deviceLabel } from '../utils.js';
 import { useDmxFeed } from '../use-dmx.js';
 import { useDraft, createFrameThrottle, SETTLE_MS } from '../draft.js';
 import { FIXTURE_GROUPS } from '../../src/shared/stage.ts';
@@ -21,13 +21,13 @@ const DEFAULT_OVERRIDE = { enabled: false, r: 255, g: 0, b: 0, w: 0, a: 0, uv: 0
  * address inputs and its override sliders re-rendered on every frame.
  */
 function FixturePreview({ fix, state }) {
-  // An LED bar shows every cell, left to right, in hard steps rather than a
+  // An LED bar shows its cells, left to right, in hard steps rather than a
   // blend: that is what the bar itself looks like.
-  const cells = fixtureCellColors(fix, state, dmxSig.value);
-  const background = cells
-    ? `linear-gradient(90deg, ${cells.map((c, i) => `${c} ${(i / cells.length) * 100}% ${((i + 1) / cells.length) * 100}%`).join(', ')})`
+  const strip = fixtureStripColors(fix, state, dmxSig.value);
+  const background = strip
+    ? `linear-gradient(90deg, ${strip.map((c, i) => `${c} ${(i / strip.length) * 100}% ${((i + 1) / strip.length) * 100}%`).join(', ')})`
     : fixtureOutputColor(fix, state, dmxSig.value);
-  return <div class="fixture-preview" style={{ background }} title={cells ? `${cells.length} cells` : undefined} />;
+  return <div class="fixture-preview" style={{ background }} title={strip ? `${state.profiles[fix.profileId].cells.length} cells` : undefined} />;
 }
 
 function FixtureCard({ fix, state }) {

@@ -2818,16 +2818,14 @@ input[type=range]::-moz-range-thumb {
   box-shadow: var(--glow), 0 0 14px -2px var(--light, transparent);
 }
 
-/* An LED bar: its cells along its line, each lit as the rig lights it, with
-   the bar's number riding at its centre rather than a lamp above it. */
-.stage-cell {
+/* The cells of the LED bars and panels, each lit as the rig lights it: one
+   canvas under the lamps (StageCells.jsx). A bar's number rides at its centre
+   rather than on a lamp above it. */
+.stage-cells {
   position: absolute;
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  transform: translate(-50%, -50%);
-  background: var(--light, #222);
-  box-shadow: 0 0 6px -1px var(--light, transparent);
+  inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 .stage-fixture.bar .stage-glow,
@@ -3430,7 +3428,7 @@ input[type=range]::-moz-range-thumb {
 .stage-fixture.selected .stage-glow { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent), 0 0 14px -2px var(--light, transparent); border-style: solid; }
 .stage-fixture.selected .stage-label { color: var(--text); font-weight: 700; }
 .stage-fixture.identifying .stage-glow { outline: 2px dashed var(--text-amber); outline-offset: 3px; }
-.stage-cell.first { outline: 1px solid var(--text); outline-offset: 1px; }
+.stage-first { position: absolute; width: 7px; height: 7px; transform: translate(-50%, -50%); outline: 1px solid var(--text); outline-offset: 1px; pointer-events: none; }
 .plan-band { position: absolute; border: 1px dashed var(--accent); background: rgba(59, 130, 246, .08); pointer-events: none; }
 .plan-line { position: absolute; height: 2px; margin-top: -1px; background: var(--accent); transform-origin: 0 50%; pointer-events: none; }
 .plan-end { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; pointer-events: none; }

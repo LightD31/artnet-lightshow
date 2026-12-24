@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { stateSig, dmxSig, connectedSig, emitFixture, stagePreviewSig } from '../state.js';
-import { colorToCss, fixtureOutputColor, fixtureCellColors, meanLight, fmtTime, patchedAt } from '../utils.js';
+import { stateSig, connectedSig, emitFixture, stagePreviewSig } from '../state.js';
+import { fmtTime, patchedAt } from '../utils.js';
 import { useDmxFeed } from '../use-dmx.js';
 import { useRehearsalTrack, useRehearsalSampler } from '../rehearsal.js';
 import { NowPlaying } from './NowPlaying.jsx';
+import { StageCells, StageGlow } from './StageCells.jsx';
 import { useTimeline } from '../use-timeline.js';
 import { stagePositions } from '../../src/shared/stage.ts';
 import { buildRig, lineOf } from '../../src/shared/rig.ts';
@@ -39,11 +40,9 @@ export function StagePreview() {
   const sample = useRehearsalSampler(data);
   // One entry per light: a par, or each cell of a bar.
   const preview = rehearsal ? sample(position, fixtures, s.colorPresets, rig) : null;
-  // Read inside the branch that uses it: a signal subscribes on read, so while
-  // rehearsing this panel is driven by its own scrub position and has no reason
-  // to wake — and re-sample the whole timeline — on every live DMX frame.
-  const dmx = rehearsal ? null : dmxSig.value;
-  // Live, the plot draws the DMX feed; rehearsing, it draws the timeline.
+  // Live, the plot draws the DMX feed; rehearsing, it draws the timeline. The
+  // lights read the feed themselves (StageCells.jsx), so a frame does not wake
+  // this panel.
   useDmxFeed(!rehearsal);
 
   // Follows the *track*, not the timeline. A replan — an intensity nudge, a
@@ -118,32 +117,18 @@ export function StagePreview() {
       style={surfaceStyle}>
       <span class="stage-back">{STAGE_EDGES.top}</span>
       {/* A bar's cells first, so its number and every lamp sit on top. */}
-      {drawn.map((fix, i) => {
-        if (!rig.cellMaps[i]) return null;
-        const { start, count } = rig.ranges[i];
-        const colours = preview
-          ? preview.slice(start, start + count).map(colorToCss)
-          : connected ? (fixtureCellColors(fix, s, dmx) || []) : [];
-        return <span key={`cells-${fix.id}`} class="stage-cells" aria-hidden="true">
-          {rig.points.slice(start, start + count).map((point, c) => (
-            <i key={c} class="stage-cell" style={{ ...placeAt(point), '--light': colours[c] || '#222' }} />
-          ))}
-        </span>;
-      })}
+      <StageCells fixtures={drawn} rig={rig} stateOf={() => s} connected={connected} preview={preview} />
       {drawn.map((fix, i) => {
         const point = positions[i];
         const { start, count } = rig.ranges[i];
         const bar = !!rig.cellMaps[i];
-        const color = preview
-          ? colorToCss(bar ? meanLight(preview.slice(start, start + count)) : preview[start])
-          : connected ? fixtureOutputColor(fix, s, dmx) : '#222';
         // A panel's line is its top edge, as wide as its columns (shared/rig.js).
         const grid = rig.grids[i];
         const line = bar ? lineOf(fix, grid ? grid.columns : count, fix.position ? 0 : unplaced) : null;
         const shape = grid ? `a panel of ${grid.columns} × ${grid.rows} cells` : `a bar of ${count} cells`;
         const turnHelp = bar ? ' [ and ] turn it, minus and equals change its length, 0 resets both.' : '';
         return <button key={fix.id} type="button" class={`stage-fixture ${bar ? 'bar' : ''}`}
-          style={{ ...placeAt(point), '--light': color }}
+          style={placeAt(point)}
           aria-label={`${fix.label}${bar ? `, ${shape}` : ''}, position ${Math.round(point.x)}, ${Math.round(point.y)}${edit ? `. Arrow keys move, Shift moves faster.${turnHelp}` : ''}`}
           title={`${fix.label} · ${patchedAt(fix)}${bar ? ` · ${grid ? `${grid.columns} × ${grid.rows}` : count} cells` : ''}`}
           onPointerDown={(event) => grab(event, fix.id)}
@@ -171,7 +156,7 @@ export function StagePreview() {
             else return;
             event.preventDefault();
             emitFixture({ id: fix.id, geometry });
-          }}><i class="stage-glow" /><span class="stage-lamp">{i + 1}</span><span class="stage-label">{fix.label}</span></button>;
+          }}><StageGlow fix={fix} state={s} connected={connected} preview={preview && preview.slice(start, start + count)} /><span class="stage-lamp">{i + 1}</span><span class="stage-label">{fix.label}</span></button>;
       })}
       {/* In positioning mode, a bar's far end is a handle: drag it round to
           turn the bar, and out or in to lengthen or shorten it. */}
