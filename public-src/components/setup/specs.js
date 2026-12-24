@@ -209,6 +209,12 @@ export const ANALYSIS = {
         + 'kept in RAM, each goes onto the card for its own pass — a fraction of a second, not a reload from disk — and '
         + 'the card has room for it. A pass that still runs out of memory is run again on the CPU. Changing it restarts '
         + 'the analyser.' },
+    { path: 'analysis.remoteHost', label: 'Analyse On', type: 'text', placeholder: 'this computer',
+      help: 'Another computer that analyses the tracks, over SSH: a name from your SSH config, or user@host. It needs this '
+        + 'project with its Python environment, and `ssh <name>` from here must log in without asking for anything. While it '
+        + 'cannot be reached, tracks are analysed on this computer. Changing it restarts the analyser.' },
+    { path: 'analysis.remoteDir', label: 'Folder There', type: 'text',
+      help: 'The project\'s folder on that computer, from the home folder.' },
     { path: 'analysis.analyzerTimeoutMs', label: 'Analysis Timeout', type: 'number', unit: 'ms', min: 60000, max: 3600000,
       help: 'How long one track may analyse before the worker is considered wedged and recycled.' },
     { path: 'analysis.downloadTimeoutMs', label: 'Download Timeout', type: 'number', unit: 'ms', min: 10000, max: 3600000,

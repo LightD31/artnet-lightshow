@@ -112,6 +112,22 @@ BLAS and its own thread pools, so serving two would make both slower.
 It starts the process at a lower priority than the show, so that a frame does not
 wait for a core while a track is analysed.
 
+### On another machine
+
+`analysis.remoteHost` runs the same worker on another computer, over SSH
+(`src/remote-analyzer.ts`). A request then says how much audio follows it, and
+the file comes straight after its line:
+
+```json
+→ {"id": 7, "source": "track.wav", "targetDurationSec": 238.0, "bytes": 34560044}
+→ …34,560,044 bytes…
+```
+
+The worker keeps the audio in a temporary file for as long as the analysis
+takes. When the connection fails, or the other machine answers with an error,
+the track is analysed here instead. The other machine is looked for again a
+minute later at the earliest, in the background, before the next track.
+
 Requests are served by priority band — `current`, then `high`, then `normal` —
 and within a band by playback-queue position: the order the listener will hear
 the tracks in is the order they are analysed in, so prefetching five deep never
