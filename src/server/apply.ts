@@ -214,6 +214,11 @@ function createApplier({ midi, spotify, smtc, live = null, midiClock = null, dee
     if (autoShow && autoShow.restartWorker) autoShow.restartWorker('structure model changed');
   }
 
+  function applyRemote() {
+    console.log(`[analysis] tracks are now analysed ${settings.get('analysis.remoteHost') ? `on ${settings.get('analysis.remoteHost')}` : 'here'}`);
+    if (autoShow && autoShow.restartWorker) autoShow.restartWorker('analysis machine changed');
+  }
+
   function applyGpuMemory() {
     console.log(`[analysis] GPU memory is now ${settings.get('analysis.gpuMemory')}`);
     if (autoShow && autoShow.restartWorker) autoShow.restartWorker('GPU memory changed');
@@ -285,6 +290,7 @@ function createApplier({ midi, spotify, smtc, live = null, midiClock = null, dee
     { match: (k) => k === 'analysis.separator', run: applySeparator },
     { match: (k) => k === 'analysis.structureModel', run: applyStructureModel },
     { match: (k) => k === 'analysis.gpuMemory', run: applyGpuMemory },
+    { match: (k) => k.startsWith('analysis.remote'), run: applyRemote },
     { match: (k) => k === 'safety.flashLimit', run: applySafety },
     { match: (k) => k === 'clock.tempoMode', run: applyClock },
     { match: (k) => k === 'outputs.armed', run: applyOutputs },
