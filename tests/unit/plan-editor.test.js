@@ -18,7 +18,7 @@ async function load() {
         export { h } from 'preact';
         export { store } from './public-src/state.js';
         export { rigSelectionSig } from './public-src/rig-ui.js';
-        export { pointIn, autoPlace, PLAN_SNAP } from './public-src/stage-geometry.js';
+        export { pointIn, autoPlace, cellSize, PLAN_SNAP } from './public-src/stage-geometry.js';
         export { PlanEditor, stepHeight } from './public-src/components/setup/PlanEditor.jsx';
         export { StagePreview } from './public-src/components/StagePreview.jsx';
         export { buildRig } from './src/shared/rig.ts';
@@ -194,4 +194,13 @@ test('the height of a lamp with no place waits for it to be placed', () => {
   assert.match(out, /Place it first: a height belongs to a place on the plot\./);
   const placed = render([fixture(1, { position: { x: 20, y: 30 } })], [1]);
   assert.doesNotMatch(placed, /Place it first/);
+});
+
+test('cells are drawn no larger than the space between them', () => {
+  const row = (n, dx, dy = 0) => Array.from({ length: n }, (_, c) => ({ x: c * dx, y: c * dy }));
+  assert.deepEqual(ui.cellSize(row(8, 20)), { w: 7, h: 7 }, 'a bar with room to spare');
+  assert.deepEqual(ui.cellSize(row(8, 5)), { w: 4.5, h: 4.5 }, 'a dense bar');
+  const panel = [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => ({ x: x * 10, y: y * 3 })));
+  assert.deepEqual(ui.cellSize(panel), { w: 7, h: 2.7 }, 'a panel\'s rows stand closer than its columns');
+  assert.deepEqual(ui.cellSize([{ x: 0, y: 0 }]), { w: 7, h: 7 }, 'one cell');
 });

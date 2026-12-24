@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { pick, connectedSig, dmxSig, emitFixture } from '../../state.js';
+import { pick, connectedSig, emitFixture } from '../../state.js';
 import { useDmxFeed } from '../../use-dmx.js';
 import { stagePositions } from '../../../src/shared/stage.ts';
 import { buildRig, lineOf } from '../../../src/shared/rig.ts';
-import { fixtureOutputColor, fixtureCellColors, patchedAt } from '../../utils.js';
+import { patchedAt } from '../../utils.js';
+import { StageCells, StageGlow } from '../StageCells.jsx';
 import {
   PLAN_SNAP, STAGE_EDGES, autoPlace, clamp, geometryOf, lineFromEnds, placeAt, plotBox, pointIn, pxOf, round1, snapTo, surfaceStyle,
 } from '../../stage-geometry.js';
@@ -97,7 +98,6 @@ export function PlanEditor() {
   const chipDrag = useRef(null);
   const surface = useRef(null);
   useDmxFeed(true);
-  const dmx = dmxSig.value;
 
   useEffect(() => { try { localStorage.setItem('lightshow.plan.snap', snap ? '1' : '0'); } catch { /* private mode */ } }, [snap]);
 
@@ -356,6 +356,8 @@ export function PlanEditor() {
   };
 
   const rect = surface.current ? surface.current.getBoundingClientRect() : null;
+  // An identified lamp is lit through a blackout, on the rig and so here.
+  const litState = (fix) => (identifying.has(fix.id) ? { ...s, masterBlackout: false } : s);
   const drawLabel = drawTarget !== null ? fixtures[indexOf.get(drawTarget)]?.label : '';
 
   return (
@@ -404,22 +406,15 @@ export function PlanEditor() {
         <span class="stage-back plan-edge-top" aria-hidden="true">{STAGE_EDGES.top}</span>
         <span class="plan-edge plan-edge-left" aria-hidden="true">{STAGE_EDGES.left}</span>
         <span class="plan-edge plan-edge-right" aria-hidden="true">{STAGE_EDGES.right}</span>
+        <StageCells fixtures={drawnFixtures} rig={rig} stateOf={litState} connected={connected} />
         {drawnFixtures.map((fix, i) => {
           if (!rig.cellMaps[i]) return null;
-          const { start, count } = rig.ranges[i];
-          const lit = identifying.has(fix.id) ? { ...s, masterBlackout: false } : s;
-          const colours = connected ? (fixtureCellColors(fix, lit, dmx) || []) : [];
-          return <span key={`cells-${fix.id}`} class="stage-cells" aria-hidden="true">
-            {rig.points.slice(start, start + count).map((point, c) => (
-              <i key={c} class={`stage-cell ${c === 0 ? 'first' : ''}`} style={{ ...placeAt(point), '--light': colours[c] || '#222' }} />
-            ))}
-          </span>;
+          // Which end a bar starts at.
+          return <i key={`first-${fix.id}`} class="stage-first" style={placeAt(rig.points[rig.ranges[i].start])} aria-hidden="true" />;
         })}
         {drawnFixtures.map((fix, i) => {
           const point = positions[i];
           const bar = !!rig.cellMaps[i];
-          const lit = identifying.has(fix.id) ? { ...s, masterBlackout: false } : s;
-          const color = connected ? fixtureOutputColor(fix, lit, dmx) : '#222';
           const grid = rig.grids[i];
           const shape = grid ? `a panel of ${grid.columns} × ${grid.rows} cells` : bar ? `a bar of ${rig.ranges[i].count} cells` : '';
           const isSelected = selected.includes(fix.id);
@@ -427,14 +422,14 @@ export function PlanEditor() {
           const h = height ?? 50;
           return <button key={fix.id} type="button" data-fixture={fix.id}
             class={`stage-fixture ${bar ? 'bar' : ''} ${isSelected ? 'selected' : ''} ${identifying.has(fix.id) ? 'identifying' : ''}`}
-            style={{ ...placeAt(point), '--light': color }}
+            style={placeAt(point)}
             aria-pressed={isSelected}
             aria-label={`${fix.label}${shape ? `, ${shape}` : ''}, position ${Math.round(point.x)}, ${Math.round(point.y)}, height ${h} %${height === null ? ' (not set)' : ''}. `
               + `Arrow keys move the selection${bar ? '; [ and ] turn it, minus and equals change its length, 0 resets both' : ''}.`}
             title={`${fix.label} · ${patchedAt(fix)}`}
             onClick={(e) => { if (e.detail === 0) { if (e.shiftKey) toggleSelected(fix.id); else selectOnly(fix.id); } }}
             onKeyDown={(e) => onKeyDown(e, fix, i)}>
-            <i class="stage-glow" /><span class="stage-lamp">{i + 1}</span><span class="stage-label">{fix.label}</span>
+            <StageGlow fix={fix} state={litState(fix)} connected={connected} /><span class="stage-lamp">{i + 1}</span><span class="stage-label">{fix.label}</span>
             <span class={`plan-height${height === null ? ' unset' : ''}`}
               title={height === null ? 'Height not set: mid-room (50 %)' : `Height ${height} % (0 floor, 100 ceiling)`}
               style={{ '--h': h / 100 }} aria-hidden="true">↑{h}</span>
