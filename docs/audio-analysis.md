@@ -579,11 +579,12 @@ or by the held-out tracks. On those (100 of Raveform, 63 of Harmonix):
 
 | | Rules only | Learned |
 |---|---|---|
-| `proper` drop F within a beat | 0.52 | **0.61** |
-| `proper` drops that are drops (precision) | 0.44 | **0.63** |
+| `proper` drop F within a beat | 0.53 | **0.61** |
+| `proper` drops that are drops (precision) | 0.45 | **0.63** |
 | marked drops found as `proper` (recall) | 0.64 | 0.59 |
-| all drops, F within a beat | 0.47 | **0.56** |
+| all drops, F within a beat | 0.48 | **0.56** |
 | tracks with no drop given a `proper` one | 95 % | **16 %** |
+| drops of either kind a minute, in music with none | 0.93 | **0.31** |
 
 It misses slightly more real drops than the rules did, and is wrong far less
 often.
