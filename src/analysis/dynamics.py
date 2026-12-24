@@ -285,13 +285,16 @@ def _thin_drops(drops, times, config: DynamicsConfig):
 # ── Build-ups ───────────────────────────────────────────────────────────────
 
 def detect_buildups(impact, features, times, frame_rate, drops, onsets,
-                    config: DynamicsConfig):
+                    config: DynamicsConfig, downbeats=None, bands=None):
     """
     The rising tension before each drop.
 
     Searched backwards from the drop rather than found independently: a rise
     that does not arrive anywhere is a crescendo, and lighting it like a
     build-up promises a payoff the track never delivers.
+
+    Before a `proper` drop it is a phrase, counted in bars (_phrase_start).
+    Before a `hype` one it is whatever rise there is in the last seconds.
 
     `subdivision` records how far the drum roll actually subdivides by the end
     of the window — 1 for no roll, 2 for eighths, 4 for sixteenths, 8 for
@@ -306,7 +309,20 @@ def detect_buildups(impact, features, times, frame_rate, drops, onsets,
     flux = dsp.robust_norm(features.flux)
 
     buildups = []
-    for drop in drops:
+    for n, drop in enumerate(drops):
+        floor = drops[n - 1].t if n else float(times[0])
+        start = _phrase_start(features, bands, downbeats, drop, floor, config)
+        if start is not None:
+            window = slice(*np.searchsorted(times, [start, drop.t]))
+            third = max(1, (window.stop - window.start) // 3)
+            tension = 0.45 * impact[window] + 0.30 * brightness[window] + 0.25 * flux[window]
+            buildups.append(Span(
+                start=start, end=float(drop.t),
+                intensity=dsp.clamp01(float(np.mean(tension[-third:]) - np.mean(tension[:third])) / 0.5),
+                subdivision=roll_subdivision(onsets, start, drop.t),
+            ))
+            continue
+
         end_idx = int(np.clip(np.searchsorted(times, drop.t), 1, impact.size - 1))
         max_span = int(frame_rate * config.buildup_max_sec)
         min_span = int(frame_rate * config.buildup_min_sec)
@@ -353,6 +369,52 @@ def detect_buildups(impact, features, times, frame_rate, drops, onsets,
         ))
 
     return buildups
+
+
+_PHRASES = (4, 8, 16, 24, 32)
+
+
+def _phrase_start(features, bands, downbeats, drop, floor, config: DynamicsConfig):
+    """
+    Where the build-up into a `proper` drop starts, or None when there is no
+    bar line to count from.
+
+    Dance music is written in phrases, so the start is 4, 8, 16, 24 or 32 bars
+    back. The quietest moment, which the search used to start from, is usually
+    the pause just ahead of the drop: it found the last two seconds of
+    build-ups half a minute long. Never back past the drop before.
+    """
+    downbeats = np.asarray(downbeats if downbeats is not None else [], dtype=float)
+    if drop.kind != 'proper' or not bands or downbeats.size < 2:
+        return None
+    bar = float(np.median(np.diff(downbeats)))
+    starts = {n: drop.t - n * bar for n in _PHRASES if drop.t - n * bar >= floor - bar * 0.5}
+    if not starts:
+        return None
+    usual = max((n for n in starts if n <= config.buildup_bars), default=min(starts))
+    change = {n: _change_at(features, bands, t, 4 * bar) for n, t in starts.items()}
+    clearest = max(change, key=change.get)
+    if change[clearest] < change[usual] + config.buildup_clearer_by:
+        clearest = usual
+    nearest = float(downbeats[dsp.nearest_index(downbeats, starts[clearest])])
+    start = nearest if abs(nearest - starts[clearest]) <= bar * 0.5 else starts[clearest]
+    return max(start, float(features.times[0]))
+
+
+def _change_at(features, bands, t, span):
+    """How different the music is either side of `t`, 0..1."""
+    times = features.times
+    before = slice(*np.searchsorted(times, [t - span, t]))
+    after = slice(*np.searchsorted(times, [t, t + span]))
+    if before.stop - before.start < 2 or after.stop - after.start < 2:
+        return 0.0
+    curves = [features.rms, features.percussive_onset] + [bands[n].raw for n in ('sub', 'bass', 'mid', 'high')
+                                                          if n in bands]
+    steps = []
+    for curve in curves:
+        level = dsp.robust_norm(curve)
+        steps.append(abs(float(np.mean(level[after]) - np.mean(level[before]))))
+    return float(np.mean(steps))
 
 
 def _trend(values):
@@ -509,7 +571,7 @@ def analyse(features, bands, rhythm, config: DynamicsConfig = None) -> Dynamics:
                          rhythm.downbeats, config)
     drops = judge_drops(drops, features, bands, impact, rhythm, config)
     buildups = detect_buildups(impact, features, times, frame_rate, drops,
-                               rhythm.onsets, config)
+                               rhythm.onsets, config, rhythm.downbeats, bands)
     breaks = _clip_breaks(detect_breaks(impact, times, frame_rate, config), drops)
     return Dynamics(
         drops=drops,

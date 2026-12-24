@@ -134,7 +134,14 @@ class DynamicsConfig:
     #: Below this the rules in dynamics.py are not believed either, not even
     #: for a `hype` accent.
     drop_hype_score: float = 0.02
-    #: Build-up search window before a drop, seconds.
+    #: How long a build-up into a `proper` drop is taken to be, in bars: the
+    #: commonest length by far of the ones people marked (47 %).
+    buildup_bars: int = 16
+    #: ...unless another phrase line before the drop stands out this much more
+    #: (0..1). Set high on purpose: on marked tracks, anything lower placed the
+    #: start worse than always answering 16.
+    buildup_clearer_by: float = 0.4
+    #: Before a `hype` drop, a rise is looked for in this window, seconds.
     buildup_max_sec: float = 16.0
     buildup_min_sec: float = 1.5
     #: Minimum correlation between the tension curve and time across the

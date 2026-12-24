@@ -86,6 +86,24 @@ const divisions = (patches) => patches
   .filter((e) => e.data.beatDivision !== undefined)
   .map((e) => e.data.beatDivision);
 
+// ── Its length ──────────────────────────────────────────────────────────────
+
+test('a sixteen-bar build-up strobes for its last two bars, not its last quarter', () => {
+  const s = show();
+  s.analysis = analysis({ buildups: [{ start: 50, end: 80, strength: 0.8 }] });
+  s.intensity = 60;
+  s.buildTimeline();
+  const at = (pattern) => s.timeline.filter((e) => e.action === 'patch' && e.data.pattern === pattern
+    && e.timeMs >= 50000 && e.timeMs < DROP_MS).map((e) => e.timeMs);
+  const strobes = at('strobe');
+  assert.strictEqual(strobes.length, 1);
+  assert.ok(Math.abs(DROP_MS - strobes[0] - 2 * 1875) < 10, `strobes from ${strobes[0]}`);
+  // The rise takes eight bars, and the calm before it the rest.
+  const rises = s.timeline.filter((e) => e.action === 'patch' && e.data.strobeFunction === 'ramp-up'
+    && e.timeMs >= 50000 && e.timeMs < DROP_MS);
+  assert.ok(Math.abs(DROP_MS - rises[0].timeMs - 8 * 1875) < 10, `rises from ${rises[0].timeMs}`);
+});
+
 // ── The roll ────────────────────────────────────────────────────────────────
 
 test('the beat division follows how far the roll actually subdivides', () => {
