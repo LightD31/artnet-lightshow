@@ -511,7 +511,8 @@ Drops, build-ups, breaks, silences and spikes. All five look alike in an energy
 curve if you only measure the slope; what separates them is what happens *after*.
 So every detector measures both sides of a transition:
 
-* **drop** — a rise of at least 0.22 of the normalised range, over a bar or two
+* **drop** — a `proper` drop is a downbeat that scores as one in `drops.py`
+  (see below). A `hype` one is an accent only the rules found: a rise of at least 0.22 of the normalised range, over a bar or two
   that sat at least 0.18 below the new level (the breakdown that makes a drop a
   drop), with the new level still there four seconds later. A cymbal crash rises
   exactly as fast and fails the sustain test. The instant is snapped to the
@@ -558,7 +559,36 @@ python scripts/eval-dynamics.py --compare before.json  # after each change, the 
 python scripts/eval-dynamics.py --split test           # the held-out tracks, at the end
 ```
 
-The baseline, at commit `e8daecc`, on 50 tracks of each (the tuning split):
+**Which bar lines are drops is learned** (`drops.py`). The rules measure one
+step in one energy curve, scaled to the track's own range, and on that scale a
+pop chorus after a quiet verse looks just like a club drop. So each downbeat is
+described by how every part of the spectrum differs across it, over 1 to 16
+bars, and a small set of decision trees scores it. The trees are a 49 KB table
+in the repository: nothing to download and no GPU. A bar line that scores 0.3
+is a `proper` drop. What only the rules found stays as a `hype` accent, unless
+the score rules it out.
+
+```bash
+python scripts/train-drops.py --check   # cross-validates on the cached tuning tracks
+python scripts/train-drops.py           # and writes src/analysis/drop_model.json
+```
+
+Retrain after changing `drops.py`, the frame features or the bands. A model
+scores its own tuning tracks too kindly, so judge it by what `--check` prints,
+or by the held-out tracks. On those (100 of Raveform, 63 of Harmonix):
+
+| | Rules only | Learned |
+|---|---|---|
+| `proper` drop F within a beat | 0.52 | **0.61** |
+| `proper` drops that are drops (precision) | 0.44 | **0.63** |
+| marked drops found as `proper` (recall) | 0.64 | 0.59 |
+| all drops, F within a beat | 0.47 | **0.56** |
+| tracks with no drop given a `proper` one | 95 % | **16 %** |
+
+It misses slightly more real drops than the rules did, and is wrong far less
+often.
+
+The rules alone, at commit `e8daecc`, on 50 tracks of each (the tuning split):
 
 | Raveform (EDM, drops marked) | |
 |---|---|
@@ -576,8 +606,8 @@ The baseline, at commit `e8daecc`, on 50 tracks of each (the tuning split):
 | tracks with at least one `proper` drop | 94 % |
 | drops on a chorus entry (22 tracks timed) | 33 %, against 5 % by chance |
 
-What that says: the drop detector finds most real drops but reports two for
-every one there is, and in music with no drops it fires about once a minute,
+What that said: the rules find most real drops but report two for
+every one there is, and in music with no drops they fire about once a minute,
 mostly on chorus entries, where the verse-to-chorus lift passes the
 breakdown test. The build-up search finds the last second or two before a drop
 rather than the riser: in EDM the quietest moment before a drop is usually the
@@ -656,7 +686,7 @@ The interface between the two halves. Every event carries the same five fields:
 |---|---|
 | `BEAT` | every tracked beat, with its position in the bar |
 | `BAR` | every downbeat, with its position in the four-bar phrase |
-| `DROP` | `kind` is `proper` (breakdown then sustained slam) or `hype` |
+| `DROP` | `kind` is `proper` (scored as a drop by `drops.py`) or `hype` |
 | `BUILDUP` | a span; `subdivision` is how far the roll actually doubles |
 | `BREAK` | a span where the show should pull back |
 | `SILENCE` | a span the show must go dark for |
@@ -822,7 +852,8 @@ defaults. The ones most worth reaching for:
 | `rhythm.plp_stability_threshold` | 0.60 | tracks with real tempo drift are being tracked rigidly |
 | `structure.min_section_sec` | 8.0 | scene changes feel too frequent (raise) or too sparse (lower) |
 | `structure.max_clusters` | 10 | long-form sets need more sections |
-| `dynamics.drop_min_rise` | 0.22 | drops are missed (lower) or invented (raise) |
+| `dynamics.drop_proper_score` | 0.3 | real drops are missed (lower) or choruses get the big gesture (raise) |
+| `dynamics.drop_min_rise` | 0.22 | `hype` accents are missed (lower) or invented (raise) |
 | `dynamics.drop_density_sec` | 50.0 | roughly one drop per this many seconds is kept |
 | `dynamics.buildup_max_sec` | 16.0 | build-ups run longer or shorter in the genre |
 | `events.beat_min_confidence` | 0.10 | the show is accenting beats it should not trust |
