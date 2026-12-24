@@ -23,6 +23,7 @@ async function load() {
         export { Perform, sourceHealth } from './public-src/components/Perform.jsx';
         export { Header } from './public-src/components/Header.jsx';
         export { StagePreview } from './public-src/components/StagePreview.jsx';
+        export { RecoveryBanner } from './public-src/components/RecoveryBanner.jsx';
         export { NowPlaying, PlayingVoices } from './public-src/components/NowPlaying.jsx';
         export { SHORTCUTS } from './public-src/components/Shortcuts.jsx';
         export { VIEWS } from './public-src/views.js';
@@ -121,7 +122,7 @@ test('the Perform view has the outputs switch, saying what disarmed means', () =
   given({ armed: true });
   html = ui.html(ui.h(ui.Perform, {}));
   assert.match(html, /class="perform-arm-switch armed" role="switch" aria-checked="true"/);
-  assert.match(html, /Armed.*frames go out to the rig — tap to disarm/s);
+  assert.match(html, /Armed.*frames go out to the rig — hold to disarm/s);
 });
 
 test('unacknowledged strobe notices follow server safety state', () => {
@@ -813,4 +814,13 @@ test('saved pattern pad names agree between the deck and command bar', () => {
   assert.strictEqual(padLabels(ui.html(ui.h(ui.Pads, {})))[0], 'Closing phrase');
   const strip = ui.html(ui.h(ui.CommandBar, {}));
   assert.strictEqual(/class="cb-energy-name">([^<]*)</.exec(strip)[1], 'Closing phrase');
+});
+
+test('a crash the server came back from is said on every view, with whether the rig is lit', () => {
+  given({ recovery: null });
+  assert.equal(ui.html(ui.h(ui.RecoveryBanner, {})), '');
+  given({ recovery: { at: '2026-01-01T22:00:00.000Z', reason: 'crashed with exit code 1', rearmed: true } });
+  assert.match(ui.html(ui.h(ui.RecoveryBanner, {})), /role="status".*\(crashed with exit code 1\).*the outputs are armed again/s);
+  given({ recovery: { at: '2026-01-01T22:00:00.000Z', reason: 'stopped responding for 15 s', rearmed: false } });
+  assert.match(ui.html(ui.h(ui.RecoveryBanner, {})), /The outputs are disarmed: arm them in Perform/);
 });

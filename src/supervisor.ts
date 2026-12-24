@@ -194,7 +194,6 @@ export function supervise(options: SupervisorOptions): Supervisor {
 
       const asked = requested || (code === EXIT_RESTART ? 'asked to' : null);
       const reason = describeExit(code, signal, { hungMs: hungFor, requested: asked });
-      lastExit = { code, signal, reason, at: new Date().toISOString() };
 
       let delay = 0;
       if (!asked) {
@@ -211,8 +210,10 @@ export function supervise(options: SupervisorOptions): Supervisor {
         if (ready && now() - readyAt >= stableMs) crashesInARow = 0;
         delay = backoffMs[Math.min(crashesInARow, backoffMs.length - 1)];
         crashesInARow++;
+        lastExit = { code, signal, reason, at: new Date().toISOString(), asked: false, inARow: crashesInARow };
         log(`the server ${reason} — starting it again${delay ? ` in ${delay >= 1000 ? `${delay / 1000} s` : `${delay} ms`}` : ''}`);
       } else {
+        lastExit = { code, signal, reason, at: new Date().toISOString(), asked: true, inARow: 0 };
         log(`restarting the server (${asked})`);
       }
       restarts++;

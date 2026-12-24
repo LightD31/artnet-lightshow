@@ -1,6 +1,6 @@
 import { HardwareFit } from './HardwareFit.jsx';
 import { Fragment } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, autoPositionSig, connectedSig, emitTap, followMusic, pick, send } from '../state.js';
 import { clockSource, fmtTime, formatBpm } from '../utils.js';
 import { timelinePosition } from '../timeline-state.js';
@@ -81,16 +81,54 @@ function Progress({ duration }) {
  * The outputs' switch. Disarmed, the show renders for the preview and the
  * stage view but nothing leaves the machine: the WLEDs and the Hue lamps are
  * the house's again. The server starts disarmed; a party arms it here.
+ *
+ * One tap arms it. Disarming ends the show, so it takes a hold: a brush of
+ * the hand must not. From a keyboard or a screen reader, where holding is no
+ * gesture, it takes a second press instead. Blackout stays one tap.
  */
+const HOLD_MS = 700;
+const ASK_MS = 4000;
 function ArmSwitch() {
   const s = pick(['armed']);
   const armed = !!s.armed;
+  const [holding, setHolding] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const hold = useRef(null);
+  // The click that follows a press, on a switch that was armed when it began,
+  // is the end of the hold and not a tap to arm.
+  const pressedArmed = useRef(false);
+  const letGo = () => { clearTimeout(hold.current); hold.current = null; setHolding(false); };
+  const disarm = () => { letGo(); setAsking(false); api('/api/outputs/disarm', { method: 'POST' }); };
+  useEffect(() => () => clearTimeout(hold.current), []);
+  useEffect(() => {
+    if (!asking) return undefined;
+    const timer = setTimeout(() => setAsking(false), ASK_MS);
+    return () => clearTimeout(timer);
+  }, [asking]);
+
+  const press = (e) => {
+    pressedArmed.current = armed;
+    if (!armed || e.button !== 0) return;
+    setHolding(true);
+    clearTimeout(hold.current);
+    hold.current = setTimeout(disarm, HOLD_MS);
+  };
+  const click = (e) => {
+    const pointer = e.detail > 0;
+    if (pointer && pressedArmed.current) return;
+    if (!armed) api('/api/outputs/arm', { method: 'POST' });
+    else if (asking) disarm();
+    else setAsking(true);
+  };
+  const hint = !armed ? 'nothing goes out to the rig — tap to arm'
+    : asking ? 'press again to disarm' : 'frames go out to the rig — hold to disarm';
   return (
     <section class="perform-arm" aria-label="Outputs">
-      <button type="button" class={`perform-arm-switch${armed ? ' armed' : ''}`} role="switch" aria-checked={armed}
-        onClick={() => api(armed ? '/api/outputs/disarm' : '/api/outputs/arm', { method: 'POST' })}>
+      <button type="button" class={`perform-arm-switch${armed ? ' armed' : ''}${holding ? ' holding' : ''}`} role="switch" aria-checked={armed}
+        style={{ '--hold': `${HOLD_MS}ms` }} onPointerDown={press} onPointerUp={letGo} onPointerLeave={letGo} onPointerCancel={letGo}
+        onContextMenu={(e) => e.preventDefault()} onClick={click}>
         <span class="perform-arm-state">{armed ? 'Armed' : 'Disarmed'}</span>
-        <span class="perform-arm-hint">{armed ? 'frames go out to the rig — tap to disarm' : 'nothing goes out to the rig — tap to arm'}</span>
+        <span class="perform-arm-hint">{hint}</span>
       </button>
     </section>
   );

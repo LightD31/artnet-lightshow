@@ -6,7 +6,7 @@
 // run that stays is recorded too.
 
 import fs from 'node:fs';
-import { listenToSupervisor } from '../../src/server/supervised.ts';
+import { listenToSupervisor, startHeartbeat } from '../../src/server/supervised.ts';
 
 const run = Number(process.env.LIGHTSHOW_RESTARTS) || 0;
 const plan = (process.env.FAKE_SERVER_PLAN || '0').split(',');
@@ -16,21 +16,21 @@ fs.appendFileSync(process.env.FAKE_SERVER_RECORD, `${JSON.stringify({
   run,
   recover: process.env.LIGHTSHOW_RECOVER,
   lastExit: process.env.LIGHTSHOW_LAST_EXIT ? JSON.parse(process.env.LIGHTSHOW_LAST_EXIT).reason : null,
+  ...(({ asked, inARow }) => ({ asked, inARow }))(JSON.parse(process.env.LIGHTSHOW_LAST_EXIT || '{}')),
   execArgv: process.execArgv,
   nodeOptions: process.env.NODE_OPTIONS || '',
   pid: process.pid,
 })}\n`);
 
 if (step === 'nostart') process.exit(1);
-process.send({ type: 'ready' });
-const beat = setInterval(() => process.send({ type: 'heartbeat' }), 50);
+const stopBeating = startHeartbeat(undefined, 50);
 
 if (step === 'hang') {
-  clearInterval(beat);
+  stopBeating();
   for (;;) { /* the main thread stuck */ }
 } else if (step === 'stay') {
   const end = (how) => {
-    clearInterval(beat);
+    stopBeating();
     fs.appendFileSync(process.env.FAKE_SERVER_RECORD, `${JSON.stringify({ ended: how })}\n`);
     process.exit(0);
   };

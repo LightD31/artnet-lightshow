@@ -53,7 +53,8 @@ Companion** (with a page of presets for busking), and a REST API.
   session closed on each Hue bridge), stops the patterns and clears any energy
   override; arming resumes transmit and plays nothing by itself. The server
   **always starts disarmed**, whatever was stored, so a reboot never starts a
-  show in the room. The switch is in Perform, in Settings → Show and on
+  show in the room; only a [crash mid-show](#after-a-crash-mid-show) arms it
+  again. One tap arms, and a hold disarms. The switch is in Perform, in Settings → Show and on
   Companion; the top bar shows which it is — see
   [Running the show server](#running-the-show-server)
 - **Cue stack** — save the look on stage under a name and recall it in one
@@ -3243,7 +3244,7 @@ one that never resolves on its own.
 ## Running the show server
 
 **It starts disarmed.** Whenever the server starts — by hand, by a service
-manager, by the supervisor after a crash — its outputs are disarmed, whatever
+manager, after a restart you asked for — its outputs are disarmed, whatever
 `outputs.armed` in the settings said: it logs `[outputs] disarmed at start`
 and nothing leaves the machine until someone arms the outputs (the switch in
 Perform or Settings → Show, Companion, or `POST /api/outputs/arm`). The show
@@ -3254,6 +3255,19 @@ six in the morning must not seize the WLEDs, the Hue lamps and the PC's RGB
 from the house.
 Disarming later ends every stream cleanly and stops the patterns; `GET
 /api/health` and the pre-show check both say which state it is in.
+
+### After a crash mid-show
+
+When the server crashes or hangs while the outputs are armed, the supervisor
+starts it again and it **arms the outputs again by itself**, on the look it
+had, so the party does not wait in the dark for someone to find the switch. A
+master blackout is part of that look and is saved the moment it changes: a rig
+that was dark comes back dark. Held effects and strobes do not come back.
+
+It stays disarmed when the outputs were not armed, when the look could not be
+put back, when you asked for the restart, and from the third crash in a row,
+where arming again would only blink the rig. Every page shows a banner that
+says what happened and whether the outputs are armed, until you dismiss it.
 
 ### The supervisor
 

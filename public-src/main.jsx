@@ -11,6 +11,7 @@ import { Warm } from './components/Warm.jsx';
 import { Effects } from './components/Effects.jsx';
 import { Cues } from './components/Cues.jsx';
 import { Fixtures } from './components/Fixtures.jsx';
+import { RecoveryBanner } from './components/RecoveryBanner.jsx';
 import { StagePreview } from './components/StagePreview.jsx';
 import { BottomDrawer } from './components/BottomDrawer.jsx';
 import { ConnectionVeil } from './components/ConnectionVeil.jsx';
@@ -188,6 +189,7 @@ function Root() {
         document.getElementById(`panel-${mode}`)?.focus();
       }}>Skip to the controls</a>
       <Header />
+      <RecoveryBanner />
       {mode !== 'perform' && <CommandBar transport={mode !== 'auto' && mode !== 'sequence'} />}
       <nav class="mode-nav" aria-label="Views">
         <ModeTabs mode={mode} setMode={setMode} />
