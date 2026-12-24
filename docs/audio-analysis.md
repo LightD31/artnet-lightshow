@@ -522,10 +522,14 @@ So every detector measures both sides of a transition:
   reads as a textbook drop.
 * **build-up** — searched *backwards from a drop*, never independently: a rise
   that does not arrive anywhere is a crescendo, and lighting it like a build-up
-  promises a payoff the track never delivers. The start is the point that makes
-  the window most like a ramp (best Pearson correlation with time), not the
-  earliest point that passes a threshold — a window of "flat verse, then riser"
-  passes a threshold and hands back the verse.
+  promises a payoff the track never delivers. Into a `proper` drop it is a
+  phrase: 16 bars, the commonest length people mark, unless a line 4, 8, 24 or
+  32 bars back stands out far more, and never back past the drop before. Into a
+  `hype` accent it is the ramp in the last seconds, if there is one: the start
+  is the point that makes the window most like a ramp (best Pearson correlation
+  with time), not the earliest point that passes a threshold — a window of
+  "flat verse, then riser" passes a threshold and hands back the verse. However
+  long the build-up, the show strobes for its last two bars at most.
 * **break** — a sustained fall, clipped at the next drop inside it, because
   after a breakdown the energy comes back up *at* the drop and an unclipped
   break tells the show to stay pulled back for it.
@@ -588,6 +592,18 @@ or by the held-out tracks. On those (100 of Raveform, 63 of Harmonix):
 
 It misses slightly more real drops than the rules did, and is wrong far less
 often.
+
+Build-ups, on the same 100 held-out Raveform tracks. Only 23 are marked there,
+so read these as rough:
+
+| | Before | Phrases |
+|---|---|---|
+| marked build-ups found, ending on their drop | 8 of 23 | **12 of 23** |
+| start within 2 bars of the marked one | 0 of 23 | **5 of 23** |
+| length, median (marked: 31 s) | 2.0 s | **30 s** |
+
+The start is still the weak part: telling a 16-bar build-up from an 8- or
+32-bar one by how the music changes did worse than always answering 16.
 
 The rules alone, at commit `e8daecc`, on 50 tracks of each (the tuning split):
 

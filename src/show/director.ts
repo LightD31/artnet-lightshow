@@ -1202,11 +1202,12 @@ class ShowDirector {
       // A build-up is a phrase and can last a minute. Its last bars are what
       // the rig works through: a quarter of sixteen bars is eight seconds of
       // strobe, which is no longer the peak of anything.
-      const lastBars = (bars: number) => (barSec ? bars * barSec * 1000 : Infinity);
-      const riseMs = Math.min(Math.round(durationMs * 0.65), lastBars(RISE_BARS));
-      const peakMs = Math.min(Math.round(durationMs * (short ? 0.5 : 0.25)), lastBars(PEAK_BARS));
+      const phaseAt = (fraction: number, mostBars: number) => startMs + Math.max(
+        Math.round(durationMs * fraction),
+        barSec ? Math.round(durationMs - mostBars * barSec * 1000) : 0,
+      );
 
-      const riseAt = short ? startMs : Math.round(startMs + durationMs - riseMs);
+      const riseAt = short ? startMs : phaseAt(0.35, RISE_BARS);
       const risePattern = ['chase', 'split', 'runner', 'stack-up']
         .find((p) => available.has(p)) || 'chase';
       const riseSecond = palette.length >= 2 ? palette[1] : palette[0];
@@ -1218,7 +1219,7 @@ class ShowDirector {
         beatDivision: riseDivision,
       }, { source: 'buildup:rise', priority: PRIORITY.BUILDUP }));
 
-      const peakAt = Math.round(startMs + durationMs - peakMs);
+      const peakAt = phaseAt(short ? 0.5 : 0.75, PEAK_BARS);
       intents.push(scene(peakAt, {
         pattern: 'strobe',
         strobeSpeed: u8(220 * Math.min(1.5, factor)),
