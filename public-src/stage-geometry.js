@@ -84,6 +84,29 @@ export function pxOf(rect, point) {
   };
 }
 
+/**
+ * How large to draw the cells of a bar or panel standing at these pixels: 7 px,
+ * or less where they stand closer, so that the cells of a dense panel do not
+ * cover each other. The plot is wider than it is tall, so a panel's rows stand
+ * closer than its columns, and a cell is as wide and as tall as each allows.
+ */
+export function cellSize(at) {
+  let nearest = Infinity;
+  let column = Infinity;
+  let row = Infinity;
+  for (let c = 1; c < at.length; c++) {
+    const dx = Math.abs(at[c].x - at[0].x);
+    const dy = Math.abs(at[c].y - at[0].y);
+    nearest = Math.min(nearest, Math.hypot(dx, dy));
+    if (dy < 0.1) column = Math.min(column, dx);
+    if (dx < 0.1) row = Math.min(row, dy);
+  }
+  const fit = (pitch) => Math.max(1.5, Math.min(7, pitch * 0.9));
+  // A bar, or a panel hung at an angle, has only its nearest cell to go by.
+  if (column === Infinity || row === Infinity) return { w: fit(nearest), h: fit(nearest) };
+  return { w: fit(column), h: fit(row) };
+}
+
 /** The plot's grid, in percent: where a placed lamp lands unless placed freely. */
 export const PLAN_SNAP = 2.5;
 

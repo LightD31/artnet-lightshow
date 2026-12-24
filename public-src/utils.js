@@ -153,10 +153,26 @@ export function fixtureCellLights(fix, state, dmxSnapshot) {
   return cells.map((cell) => readLight(at, cell.channelMap || {}, barDim));
 }
 
-/** Each cell of a bar as a CSS colour, or null for a fixture that is one light. */
-export function fixtureCellColors(fix, state, dmxSnapshot) {
+// More steps than this do not show in a swatch, and it is drawn on every frame.
+const STRIP_STEPS = 64;
+
+/**
+ * A bar as a strip of CSS colours from left to right, for a swatch: one a cell,
+ * or for a panel one a column, or null for a fixture that is one light. A long
+ * strip shares its steps between neighbours.
+ */
+export function fixtureStripColors(fix, state, dmxSnapshot) {
   const lights = fixtureCellLights(fix, state, dmxSnapshot);
-  return lights ? lights.map(colorToCss) : null;
+  if (!lights) return null;
+  const { cells, grid } = state.profiles[fix.profileId];
+  const across = grid ? grid.columns : lights.length;
+  const steps = Math.min(STRIP_STEPS, across);
+  const groups = Array.from({ length: steps }, () => []);
+  lights.forEach((light, c) => {
+    const x = grid ? (cells[c].at ? cells[c].at.x : c % across) : c;
+    groups[Math.min(steps - 1, Math.floor((x * steps) / across))].push(light);
+  });
+  return groups.map((group) => colorToCss(meanLight(group)));
 }
 
 /** The mean of several lights: a bar's overall glow, in one swatch. */

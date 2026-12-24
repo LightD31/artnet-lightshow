@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // Hard ceiling on a single analysis. Without one, a wedged Python process
 // leaves _pending unsettled forever and every queued prefetch waits behind it —
@@ -7,6 +10,7 @@ import { spawn } from 'node:child_process';
 // under this, so hitting it means something is genuinely stuck.
 import { settings } from './server/settings.ts';
 import { messageOf, cancelledError } from './errors.ts';
+import { remoteTarget, workerCommand, probeCommand } from './remote-analyzer.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { Analysis } from './show/score.ts';
 
@@ -53,15 +57,18 @@ function storedTimeoutMs(): number {
  * Read at spawn, so a change applies to the next worker — and changing any of
  * them restarts the worker (see apply.ts).
  */
-function workerEnv(): NodeJS.ProcessEnv {
+function analysisEnv(): Record<string, string> {
   const bsRoformer = settings.get('analysis.separator') === 'bs-roformer';
   return {
-    ...process.env,
     ARTNET_USE_BS_ROFORMER: bsRoformer ? '1' : '0',
     ARTNET_STRUCTURE_MODEL: settings.get('analysis.structureModel') || 'auto',
     ARTNET_GPU_MEMORY: settings.get('analysis.gpuMemory') || 'auto',
   };
 }
+
+// How long a remote machine that failed is left alone before it is looked for
+// again. The analysis is done here meanwhile.
+const REMOTE_RETRY_MS = 60_000;
 
 // Priority bands, in served order. 'current' is the song the room is hearing
 // right now: it outranks everything else, and it is the only band allowed to
@@ -100,6 +107,25 @@ function looksLikeReply(line: string, id: number): boolean {
   return new RegExp(`^\\{\\s*"id"\\s*:\\s*${Number(id)}\\s*[,}]`).test(line);
 }
 
+/**
+ * Give way to the show. On a CPU the models keep every core but one busy, and
+ * at equal priority the render thread waits its turn among them: on four cores,
+ * frames ran up to 14 ms late while the next track was analysed. At this
+ * priority the worst was under 5.
+ *
+ * Set as soon as the process exists, because the threads it starts (and on
+ * Windows the interpreter a virtual environment's launcher starts) take the
+ * priority it has then. A machine that refuses still gets its analysis.
+ */
+function yieldToTheShow(pid: number | undefined): void {
+  if (!pid) return;                       // the spawn failed; its 'error' event says so
+  try {
+    os.setPriority(pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch (err) {
+    console.warn(`[analyzer] could not lower the worker's priority: ${messageOf(err)}`);
+  }
+}
+
 /** The track was left behind before its analysis finished. */
 function supersededError(): Error & { superseded: true } {
   return Object.assign(new Error('superseded by a newer current track'), { superseded: true as const });
@@ -121,6 +147,11 @@ function supersededError(): Error & { superseded: true } {
  * parallel would just thrash. The song playing right now is the one exception
  * to waiting your turn: it interrupts whatever is running (see _preempt).
  *
+ * With a remote machine set (remote-analyzer.ts) the process runs there, and a
+ * request for a local file is followed by the file itself. A remote that will
+ * not start, goes away or fails a track loses its work to a worker here, and
+ * is used again once a check in the background finds it back.
+ *
  * Lifecycle: the process is spawned lazily on the first analyze() call.
  * Crashes/exits reject pending requests and clear state; the next analyze()
  * respawns. shutdown() ends stdin and lets the worker exit naturally.
@@ -138,6 +169,14 @@ class AnalyzerWorker {
   declare _timeoutTimer: ReturnType<typeof setTimeout> | null;
   declare _recycleWhenIdle: string | null;
   declare _paused: string | null;
+  /** Whether the running process is on the remote machine. */
+  declare _isRemote: boolean;
+  /** The machine as it was last used, and until when it is left alone. */
+  declare _remoteKey: string;
+  declare _remoteDownUntil: number;
+  declare _probing: boolean;
+  declare _remoteRetryMs: number;
+  declare _start: typeof spawn;
 
   /**
    * `pythonExe` may be a string or a function returning one. As a function it
@@ -149,7 +188,8 @@ class AnalyzerWorker {
    * request so a change applies to the next analysis without a restart.
    */
   constructor(pythonExe: string | (() => string), scriptPath: string,
-    { timeoutMs }: { timeoutMs?: number | (() => number) } = {}) {
+    { timeoutMs, remoteRetryMs = REMOTE_RETRY_MS, start = spawn }:
+    { timeoutMs?: number | (() => number); remoteRetryMs?: number; start?: typeof spawn } = {}) {
     this._resolvePython = typeof pythonExe === 'function' ? pythonExe : () => pythonExe;
     this._scriptPath = scriptPath;
     this._timeoutMs = timeoutMs === undefined
@@ -164,6 +204,12 @@ class AnalyzerWorker {
     this._timeoutTimer = null;
     this._recycleWhenIdle = null;
     this._paused = null;
+    this._isRemote = false;
+    this._remoteKey = '';
+    this._remoteDownUntil = 0;
+    this._probing = false;
+    this._remoteRetryMs = remoteRetryMs;
+    this._start = start;
   }
 
   /**
@@ -425,10 +471,19 @@ class AnalyzerWorker {
   // ── internals ────────────────────────────────────────────────────────────
 
   _spawn(): void {
-    const proc = spawn(this._resolvePython(), [this._scriptPath, '--worker'], {
+    const target = remoteTarget();
+    const key = target ? `${target.host}:${target.dir}` : '';
+    if (key !== this._remoteKey) { this._remoteKey = key; this._remoteDownUntil = 0; }
+    const remote = target && !this._remoteDownUntil ? target : null;
+    const [command, args] = remote ? workerCommand(remote, analysisEnv())
+      : [this._resolvePython(), [this._scriptPath, '--worker']];
+    if (remote) console.log(`[analyzer] starting on ${remote.host}`);
+    const proc = this._start(command, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: workerEnv(),
-    });
+      env: { ...process.env, ...(remote ? {} : analysisEnv()) },
+    }) as ChildProcessWithoutNullStreams;
+    this._isRemote = !!remote;
+    yieldToTheShow(proc.pid);
 
     // Every handler is bound to *this* process. A recycled worker takes a
     // moment to die, and in that moment a new one is already running: a
@@ -479,8 +534,50 @@ class AnalyzerWorker {
     }
   }
 
+  /**
+   * The remote machine let a track down: this one takes over, starting with
+   * that track. Its own worker is started even with nothing waiting, so that
+   * it is warm for the next one.
+   */
+  _fallBack(reason: string): void {
+    console.warn(`[analyzer] ${this._remoteKey.split(':')[0]}: ${reason} — analysing here until it is back`);
+    this._remoteDownUntil = Date.now() + this._remoteRetryMs;
+    const running = this._pending;
+    this._pending = null;
+    this._clearTimeout();
+    if (running) this._insertByPriority(running, { front: true });
+    this._recycleProcess();
+    this.prewarm();
+    this._tick();
+  }
+
+  /**
+   * Look for a remote machine that was down, without giving up the worker
+   * here until it answers: at a venue it never will.
+   */
+  _probeRemote(): void {
+    const target = remoteTarget();
+    if (!target || !this._remoteDownUntil || this._probing || Date.now() < this._remoteDownUntil) return;
+    this._probing = true;
+    const [command, args] = probeCommand(target);
+    const probe = this._start(command, args, { stdio: 'ignore' });
+    probe.unref();
+    const done = (found: boolean) => {
+      if (!this._probing) return;
+      this._probing = false;
+      this._remoteDownUntil = found ? 0 : Date.now() + this._remoteRetryMs;
+      if (!found || this._shuttingDown) return;
+      console.log(`[analyzer] ${target.host} is back`);
+      this.restart('the remote machine is back', { whenIdle: true });
+      this.prewarm();
+    };
+    probe.on('error', () => done(false));
+    probe.on('close', (code) => done(code === 0));
+  }
+
   _onExit(reason: string): void {
     if (!this._proc) return;
+    if (this._isRemote && !this._shuttingDown) { this._fallBack(reason); return; }
     this._proc = null;
     this._stdoutBuf = '';
     if (!this._shuttingDown && this._pending) {
@@ -564,6 +661,9 @@ class AnalyzerWorker {
       console.warn(`[analyzer] discarding stale response: got id ${resp.id}, awaiting ${this._pending.id}`);
       return;
     }
+    // A track the other machine cannot do may still work here: it may lack a
+    // model, or run an older version.
+    if (resp.error && this._isRemote) { this._fallBack(resp.error); return; }
     const p = this._pending;
     this._pending = null;
     this._clearTimeout();
@@ -585,25 +685,39 @@ class AnalyzerWorker {
 
   _tick(): void {
     if (this._paused || this._pending || !this._queue.length) return;
+    this._probeRemote();
     if (!this._proc) this._spawn();
     const next = this._queue.shift() as Request;
     this._pending = next;
-    const msg = JSON.stringify({
+    const request = {
       id: next.id,
       source: next.source,
       targetDurationSec: typeof next.targetDurationSec === 'number' && Number.isFinite(next.targetDurationSec)
         ? next.targetDurationSec : null,
-    });
-    try {
-      (this._proc as ChildProcessWithoutNullStreams).stdin.write(msg + '\n');
-      this._clearTimeout();
-      const timer = setTimeout(() => this._onTimeout(), this._timeoutMs());
-      if (timer.unref) timer.unref();
-      this._timeoutTimer = timer;
-    } catch (err) {
+    };
+    const proc = this._proc as ChildProcessWithoutNullStreams;
+    this._clearTimeout();
+    const timer = setTimeout(() => this._onTimeout(), this._timeoutMs());
+    if (timer.unref) timer.unref();
+    this._timeoutTimer = timer;
+    const failed = (err: unknown) => {
+      if (this._pending !== next || this._proc !== proc) return;   // interrupted meanwhile
       this._pending = null;
+      this._clearTimeout();
       next.reject(new Error(`failed to send to worker: ${messageOf(err)}`));
+      this._tick();
+    };
+    // A web address is fetched by the worker, wherever it is.
+    if (this._isRemote && !/^https?:\/\//.test(String(next.source))) {
+      const file = String(next.source);
+      fs.promises.readFile(file).then((audio) => {
+        if (this._pending !== next || this._proc !== proc) return;
+        proc.stdin.write(`${JSON.stringify({ ...request, source: path.basename(file), bytes: audio.length })}\n`);
+        proc.stdin.write(audio);
+      }).catch(failed);
+      return;
     }
+    try { proc.stdin.write(`${JSON.stringify(request)}\n`); } catch (err) { failed(err); }
   }
 }
 

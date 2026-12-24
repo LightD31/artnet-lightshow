@@ -53,7 +53,8 @@ Companion** (with a page of presets for busking), and a REST API.
   session closed on each Hue bridge), stops the patterns and clears any energy
   override; arming resumes transmit and plays nothing by itself. The server
   **always starts disarmed**, whatever was stored, so a reboot never starts a
-  show in the room. The switch is in Perform, in Settings → Show and on
+  show in the room; only a [crash mid-show](#after-a-crash-mid-show) arms it
+  again. One tap arms, and a hold disarms. The switch is in Perform, in Settings → Show and on
   Companion; the top bar shows which it is — see
   [Running the show server](#running-the-show-server)
 - **Cue stack** — save the look on stage under a name and recall it in one
@@ -2576,6 +2577,24 @@ cues and overrides as much as to the auto show. The header shows **Flash ≤ 3/s
 while it is on. It is off by default: most of what a party rig does is above
 this line.
 
+### Analysing on another computer
+
+A computer with an NVIDIA card can analyse the tracks while a smaller one runs
+the show. The two talk over SSH; nothing new listens on the network.
+
+1. On the other computer: clone this project and set up its analyser
+   (`npm run setup:python`). Keep both on the same version.
+2. From the show computer, `ssh <name>` must log in without asking for
+   anything: a key, and a host you have connected to once before.
+3. In Settings → Analysis, put that name in **Analyse On**, and the project's
+   folder there, from the home folder, in **Folder There**.
+
+Each track's audio is sent down the connection and removed there afterwards.
+When the other computer is off, drops out or cannot analyse a track, the track
+is analysed on this one, so a show still works without it, only slower. The
+analyser's log says which machine is used. It is looked for again before a
+later track, and used once it is back.
+
 ### Seeing what the analyser heard
 
 ```bash
@@ -3243,7 +3262,7 @@ one that never resolves on its own.
 ## Running the show server
 
 **It starts disarmed.** Whenever the server starts — by hand, by a service
-manager, by the supervisor after a crash — its outputs are disarmed, whatever
+manager, after a restart you asked for — its outputs are disarmed, whatever
 `outputs.armed` in the settings said: it logs `[outputs] disarmed at start`
 and nothing leaves the machine until someone arms the outputs (the switch in
 Perform or Settings → Show, Companion, or `POST /api/outputs/arm`). The show
@@ -3254,6 +3273,19 @@ six in the morning must not seize the WLEDs, the Hue lamps and the PC's RGB
 from the house.
 Disarming later ends every stream cleanly and stops the patterns; `GET
 /api/health` and the pre-show check both say which state it is in.
+
+### After a crash mid-show
+
+When the server crashes or hangs while the outputs are armed, the supervisor
+starts it again and it **arms the outputs again by itself**, on the look it
+had, so the party does not wait in the dark for someone to find the switch. A
+master blackout is part of that look and is saved the moment it changes: a rig
+that was dark comes back dark. Held effects and strobes do not come back.
+
+It stays disarmed when the outputs were not armed, when the look could not be
+put back, when you asked for the restart, and from the third crash in a row,
+where arming again would only blink the rig. Every page shows a banner that
+says what happened and whether the outputs are armed, until you dismiss it.
 
 ### The supervisor
 

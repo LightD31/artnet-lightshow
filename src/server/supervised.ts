@@ -33,6 +33,10 @@ export interface LastExit {
   /** In words: 'crashed with exit code 1', 'stopped responding'… */
   reason: string;
   at: string;
+  /** Somebody asked for the restart; it did not crash. */
+  asked?: boolean;
+  /** Crashes in a row, this one included: a run that lasts a minute starts the count again. */
+  inARow?: number;
 }
 
 export interface Supervision {
@@ -60,10 +64,19 @@ export function supervision(env: NodeJS.ProcessEnv = process.env): Supervision {
 type Send = (message: unknown) => unknown;
 
 /**
+ * With a callback, because a write to a supervisor that has just died fails
+ * later, not here: without one that failure is an uncaught exception.
+ * listenToSupervisor hears that it has gone.
+ */
+const toSupervisor: Send | undefined = process.send
+  ? (message) => process.send?.(message, undefined, undefined, () => {})
+  : undefined;
+
+/**
  * Tell the supervisor the server is up, and keep telling it the main thread
  * is alive. A no-op without one.
  */
-export function startHeartbeat(send: Send | undefined = process.send?.bind(process), everyMs = 1000): () => void {
+export function startHeartbeat(send: Send | undefined = toSupervisor, everyMs = 1000): () => void {
   if (!send) return () => {};
   const beat = () => { try { send({ type: 'heartbeat' }); } catch (_) { /* the supervisor is gone */ } };
   try { send({ type: 'ready' }); } catch (_) { /* the supervisor is gone */ }
@@ -83,6 +96,7 @@ export interface SupervisorHandlers {
 interface Channel {
   on(event: 'message', fn: (message: unknown) => void): unknown;
   on(event: 'disconnect', fn: () => void): unknown;
+  connected?: boolean;
 }
 
 /** Listen to the supervisor. A no-op without one. */
@@ -93,5 +107,7 @@ export function listenToSupervisor(handlers: SupervisorHandlers,
     const m = (message && typeof message === 'object' ? message : {}) as { type?: unknown; signal?: unknown };
     if (m.type === 'stop') handlers.stop(typeof m.signal === 'string' && m.signal ? m.signal : 'SIGTERM');
   });
+  // It may have gone while the server was still starting, before anything listened.
+  if (channel.connected === false) { handlers.gone(); return; }
   channel.on('disconnect', () => handlers.gone());
 }

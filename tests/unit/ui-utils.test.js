@@ -48,9 +48,9 @@ test('a bar\'s cells are read out of the snapshot through their own channels', (
   const fix = { profileId: 'bar', address: 1, universe: 0 };
   const lights = utils.fixtureCellLights(fix, state);
   assert.deepEqual(lights.map((l) => [l.r, l.g, l.b]), [[128, 0, 0], [0, 0, 128]], 'through the bar\'s dimmer');
-  assert.deepEqual(utils.fixtureCellColors(fix, state), ['rgb(128,0,0)', 'rgb(0,0,128)']);
+  assert.deepEqual(utils.fixtureStripColors(fix, state), ['rgb(128,0,0)', 'rgb(0,0,128)']);
   assert.equal(utils.fixtureOutputColor(fix, state), 'rgb(64,0,64)', 'its swatch is the mean');
-  assert.equal(utils.fixtureCellColors({ profileId: 'par', address: 1, universe: 0 }, state), null, 'a par is one light');
+  assert.equal(utils.fixtureStripColors({ profileId: 'par', address: 1, universe: 0 }, state), null, 'a par is one light');
 });
 
 test('a pinned or blacked-out bar shows the same on every cell', () => {
@@ -58,8 +58,22 @@ test('a pinned or blacked-out bar shows the same on every cell', () => {
     profileId: 'bar', address: 1, universe: 0,
     override: { enabled: true, r: 200, g: 0, b: 0, w: 0, a: 0, uv: 0, dim: 255, blackout: false },
   };
-  assert.deepEqual(utils.fixtureCellColors(fix, barState([])), ['rgb(200,0,0)', 'rgb(200,0,0)']);
-  assert.deepEqual(utils.fixtureCellColors(fix, barState([], { masterBlackout: true })), ['rgb(0,0,0)', 'rgb(0,0,0)']);
+  assert.deepEqual(utils.fixtureStripColors(fix, barState([])), ['rgb(200,0,0)', 'rgb(200,0,0)']);
+  assert.deepEqual(utils.fixtureStripColors(fix, barState([], { masterBlackout: true })), ['rgb(0,0,0)', 'rgb(0,0,0)']);
+});
+
+test('a panel\'s strip is a colour a column, and a long bar\'s is no more than 64', () => {
+  const cell = (c) => ({ channelMap: { red: c } });
+  const profiles = {
+    panel: { channelMap: {}, cells: [0, 1, 2, 3].map(cell), grid: { columns: 2, rows: 2 } },
+    snake: { channelMap: {}, cells: [0, 1, 2, 3].map((c) => ({ ...cell(c), at: { x: [0, 1, 1, 0][c], y: c >> 1 } })), grid: { columns: 2, rows: 2 } },
+    strip: { channelMap: {}, cells: Array.from({ length: 200 }, (_, c) => cell(c)) },
+  };
+  const state = { masterDimmer: 255, masterBlackout: false, profiles, dmxSnapshot: { 0: [100, 0, 200, 40] } };
+  const strip = (profileId) => utils.fixtureStripColors({ profileId, address: 1, universe: 0 }, state);
+  assert.deepEqual(strip('panel'), ['rgb(150,0,0)', 'rgb(20,0,0)'], 'the mean of each column');
+  assert.deepEqual(strip('snake'), ['rgb(70,0,0)', 'rgb(100,0,0)'], 'where its cells say they are, not in wiring order');
+  assert.equal(strip('strip').length, 64);
 });
 
 test('a par reads exactly as it always did', () => {

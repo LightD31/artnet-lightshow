@@ -403,5 +403,56 @@ class LiveReads(unittest.TestCase):
         self.assertEqual(set(pipe.sizes), {cli.DEFAULT.realtime.hop_length * 4})
 
 
+
+class ReceivedAudio(unittest.TestCase):
+    """A worker on another machine than the file is sent the file."""
+
+    def _serve(self, sent):
+        import io
+        import json
+        from analysis import cli
+        seen = []
+
+        def analyze(path, target=None):
+            with open(path, 'rb') as handle:
+                seen.append((path, handle.read()))
+            return {}
+
+        out = io.StringIO()
+        with patch.object(sys, 'stdin', types.SimpleNamespace(buffer=io.BytesIO(sent))), \
+             patch.object(cli, 'watch_parent'), patch.object(cli, '_warm_up'), \
+             patch.object(cli.models, 'gpu_fault', return_value=None), \
+             patch.object(cli.pipeline, 'analyze', analyze):
+            cli.worker_loop(out)
+        return seen, [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_the_audio_after_a_request_is_analysed_and_not_kept(self):
+        audio = b'one\n\n{"id": 9}\n\x00\xff'
+        head = b'{"id": %d, "source": "../../My track.flac", "bytes": %d}\n'
+        seen, replies = self._serve(head % (1, len(audio)) + audio + head % (2, 3) + b'abc')
+        self.assertEqual([content for _, content in seen], [audio, b'abc'])
+        self.assertEqual([r['id'] for r in replies], [1, 2])
+        for path, _ in seen:
+            self.assertTrue(path.endswith('.flac'))
+            self.assertNotIn('My track', path)
+            self.assertFalse(os.path.exists(path), 'the copy is removed')
+
+    def test_copies_left_by_a_killed_worker_are_cleared_later(self):
+        from analysis import cli
+        with tempfile.TemporaryDirectory() as folder, patch.object(cli.tempfile, 'gettempdir', return_value=folder):
+            old, new, other = (os.path.join(folder, n) for n in ('lightshow-audio-a.wav', 'lightshow-audio-b.wav', 'mine.wav'))
+            for path in (old, new, other):
+                open(path, 'w').close()
+            for path in (old, other):
+                os.utime(path, (time.time() - 7200,) * 2)
+            cli._forget_received()
+            self.assertEqual(sorted(os.listdir(folder)), ['lightshow-audio-b.wav', 'mine.wav'])
+
+    def test_audio_cut_short_is_an_error_not_an_analysis(self):
+        seen, replies = self._serve(b'{"id": 1, "source": "a.wav", "bytes": 100}\nonly this')
+        self.assertEqual(seen, [])
+        self.assertIn('half way', replies[0]['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

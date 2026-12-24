@@ -251,8 +251,18 @@ const DEFAULTS: Settings = {
     // all at once, and brings each onto the card for its own pass; 'offload'
     // always does, 'resident' never (see src/analysis/models.py).
     gpuMemory: 'auto',
+    // Another machine to analyse on, over SSH (src/remote-analyzer.ts), and
+    // the project's folder there. Blank analyses here.
+    remoteHost: '',
+    remoteDir: 'artnet-lightshow',
   },
 };
+
+// The analysis machine (remote-analyzer.ts). Both end up in a command. A host cannot start with a dash, or ssh would take
+// it for an option (ProxyCommand runs a program), and the folder has no
+// character a shell gives a meaning to.
+export const REMOTE_HOST_RE = /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export const REMOTE_DIR_RE = /^(?:~\/)?[A-Za-z0-9_./][A-Za-z0-9_./-]*$/;
 
 // Never leaves the server in plaintext. The UI gets a "configured" flag instead
 // and can set or clear the value, but never read it back.
@@ -455,6 +465,9 @@ const schema = z.object({
     separator: z.enum(['demucs', 'bs-roformer']),
     structureModel: z.enum(['auto', 'songformer', 'off']),
     gpuMemory: z.enum(['auto', 'offload', 'resident']),
+    // Both go into a command (see REMOTE_HOST_RE).
+    remoteHost: z.string().max(255).refine((value) => value === '' || REMOTE_HOST_RE.test(value), 'must be a host name, or user@host'),
+    remoteDir: z.string().max(1024).refine((value) => REMOTE_DIR_RE.test(value), 'must be a folder, without spaces or special characters'),
   }).strict(),
 }).strict();
 

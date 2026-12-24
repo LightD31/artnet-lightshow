@@ -211,6 +211,12 @@ const ACCENT_BUDGET: Record<string, number> = { dance: 20, moderate: 12, rock: 7
 // the window to nothing, and an unknown bar falls back to the old two seconds.
 const DROP_GUARD_BARS = 1;
 const DROP_GUARD_SEC = { min: 1.5, max: 4, fallback: 2 };
+
+// The most a build-up's rise and its strobed peak may last, however long the
+// build-up is.
+const RISE_BARS = 8;
+const PEAK_BARS = 2;
+
 // Downbeats wander by a percent or two; the bar line either side of the window
 // belongs outside it.
 const BAR_JITTER = 0.05;
@@ -1155,8 +1161,10 @@ class ShowDirector {
    * is what makes the payoff land. Phases, proportional to the window:
    *
    *   tension  0–35 %    simplify, single colour, quarters
-   *   rise     35–75 %   escalate pattern and colour, strobe channel opens
-   *   peak     75–92 %   stuttering strobe at the measured subdivision
+   *   rise     35–75 %   escalate pattern and colour, strobe channel opens;
+   *                      no more than the last eight bars
+   *   peak     75 % on   stuttering strobe at the measured subdivision;
+   *                      no more than the last two bars
    *   gap      last 150 ms — dark, so the drop has something to arrive from
    *
    * How far the roll subdivides is *measured*, not assumed. The analyser
@@ -1164,7 +1172,7 @@ class ShowDirector {
    * onset-density fallback below only runs for documents that predate it.
    */
   _planBuildups(context: PlanContext): Intent[] {
-    const { buildups, palette, meter, isCalm, factor, available, analysis, baseBpm } = context;
+    const { buildups, palette, meter, isCalm, factor, available, analysis, baseBpm, barSec } = context;
     if (isCalm || factor < 0.4) return [];
 
     const stability = finite(analysis.tempoStability, 1);
@@ -1191,7 +1199,15 @@ class ShowDirector {
         }, { source: 'buildup:tension', priority: PRIORITY.BUILDUP }));
       }
 
-      const riseAt = short ? startMs : startMs + Math.round(durationMs * 0.35);
+      // A build-up is a phrase and can last a minute. Its last bars are what
+      // the rig works through: a quarter of sixteen bars is eight seconds of
+      // strobe, which is no longer the peak of anything.
+      const phaseAt = (fraction: number, mostBars: number) => startMs + Math.max(
+        Math.round(durationMs * fraction),
+        barSec ? Math.round(durationMs - mostBars * barSec * 1000) : 0,
+      );
+
+      const riseAt = short ? startMs : phaseAt(0.35, RISE_BARS);
       const risePattern = ['chase', 'split', 'runner', 'stack-up']
         .find((p) => available.has(p)) || 'chase';
       const riseSecond = palette.length >= 2 ? palette[1] : palette[0];
@@ -1203,7 +1219,7 @@ class ShowDirector {
         beatDivision: riseDivision,
       }, { source: 'buildup:rise', priority: PRIORITY.BUILDUP }));
 
-      const peakAt = startMs + Math.round(durationMs * (short ? 0.5 : 0.75));
+      const peakAt = phaseAt(short ? 0.5 : 0.75, PEAK_BARS);
       intents.push(scene(peakAt, {
         pattern: 'strobe',
         strobeSpeed: u8(220 * Math.min(1.5, factor)),

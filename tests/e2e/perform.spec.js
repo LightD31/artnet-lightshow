@@ -24,6 +24,34 @@ async function padOf(request, id) {
 }
 const cell = (page, { bank, slot }) => page.locator(`.pad-cell[data-bank="${bank}"][data-slot="${slot}"]`);
 
+test('one tap arms the outputs; disarming takes a hold, or a second press from the keyboard', async ({ page, request }) => {
+  await open(page, 'perform');
+  const armSwitch = page.getByRole('region', { name: 'Outputs' }).getByRole('switch');
+  const armed = async () => (await state(request)).armed;
+  try {
+    await armSwitch.click();
+    await expect(armSwitch).toBeChecked();
+    await armSwitch.click();
+    await page.waitForTimeout(900);
+    expect(await armed(), 'a tap does not disarm').toBe(true);
+    await hold(page, armSwitch);
+    await expect(armSwitch).not.toBeChecked();
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    expect(await armed(), 'letting go does not arm it again').toBe(false);
+
+    await armSwitch.press('Enter');
+    await expect(armSwitch).toBeChecked();
+    await armSwitch.press('Enter');
+    await expect(armSwitch).toContainText('press again to disarm');
+    expect(await armed()).toBe(true);
+    await armSwitch.press('Enter');
+    await expect(armSwitch).not.toBeChecked();
+  } finally {
+    await request.post('/api/outputs/disarm');
+  }
+});
+
 test('an energy pad runs its effect while held, and stops when let go', async ({ page, request }) => {
   await open(page, 'perform');
   const blinder = await padOf(request, 'energy.blinder');

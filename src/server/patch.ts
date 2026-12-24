@@ -28,6 +28,8 @@ export interface PatchHooks {
   autoPrefetchDepth(value: number): void;
   broadcast(): void;
   showChanged(): void;
+  /** The master blackout went on or off. */
+  blackout(): void;
   /** A hand on the master or the tempo (not the sequence's own change): the sequencer ends that automation. */
   handEdit(edit: { masterDimmer: boolean; bpm: boolean; paletteOverride?: boolean }): void;
 }
@@ -50,6 +52,7 @@ const hooks: PatchHooks = {
   broadcast: () => {},
   // Registered by server.js: the show store reads this module, so importing it here is a cycle.
   showChanged: () => {},
+  blackout: () => {},
   handEdit: () => {},
 };
 
@@ -210,6 +213,7 @@ function applyPatch(rawData: unknown, { beforeCommit, origin = 'hand', paletteOv
     state.showDynamics = data.showDynamics === null ? null : { ...state.showDynamics, ...data.showDynamics };
   }
   if (data.masterDimmer !== undefined) state.masterDimmer = data.masterDimmer;
+  const blackoutBefore = state.masterBlackout;
   if (data.masterBlackout !== undefined) state.masterBlackout = data.masterBlackout;
   if (data.strobeSpeed !== undefined) state.strobeSpeed = data.strobeSpeed;
   if (data.strobeFunction !== undefined) {
@@ -265,6 +269,7 @@ function applyPatch(rawData: unknown, { beforeCommit, origin = 'hand', paletteOv
   if (masterDimmer || bpm || data.paletteOverride !== undefined || data.overridePalette !== undefined) {
     hooks.handEdit({ masterDimmer, bpm, ...(data.paletteOverride !== undefined || data.overridePalette !== undefined ? { paletteOverride: true } : {}) });
   }
+  if (state.masterBlackout !== blackoutBefore) hooks.blackout();
   hooks.broadcast();
   return data;
 }

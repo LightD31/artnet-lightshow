@@ -108,7 +108,25 @@ The worker protocol is one JSON object per line each way:
 
 One request in flight at a time — the analysis already saturates the CPU across
 BLAS and its own thread pools, so serving two would make both slower.
-`src/analyzer-worker.js` owns the queue, the priority ordering and the timeout.
+`src/analyzer-worker.ts` owns the queue, the priority ordering and the timeout.
+It starts the process at a lower priority than the show, so that a frame does not
+wait for a core while a track is analysed.
+
+### On another machine
+
+`analysis.remoteHost` runs the same worker on another computer, over SSH
+(`src/remote-analyzer.ts`). A request then says how much audio follows it, and
+the file comes straight after its line:
+
+```json
+→ {"id": 7, "source": "track.wav", "targetDurationSec": 238.0, "bytes": 34560044}
+→ …34,560,044 bytes…
+```
+
+The worker keeps the audio in a temporary file for as long as the analysis
+takes. When the connection fails, or the other machine answers with an error,
+the track is analysed here instead. The other machine is looked for again a
+minute later at the earliest, in the background, before the next track.
 
 Requests are served by priority band — `current`, then `high`, then `normal` —
 and within a band by playback-queue position: the order the listener will hear
@@ -511,7 +529,8 @@ Drops, build-ups, breaks, silences and spikes. All five look alike in an energy
 curve if you only measure the slope; what separates them is what happens *after*.
 So every detector measures both sides of a transition:
 
-* **drop** — a rise of at least 0.22 of the normalised range, over a bar or two
+* **drop** — a `proper` drop is a downbeat that scores as one in `drops.py`
+  (see below). A `hype` one is an accent only the rules found: a rise of at least 0.22 of the normalised range, over a bar or two
   that sat at least 0.18 below the new level (the breakdown that makes a drop a
   drop), with the new level still there four seconds later. A cymbal crash rises
   exactly as fast and fails the sustain test. The instant is snapped to the
@@ -521,10 +540,14 @@ So every detector measures both sides of a transition:
   reads as a textbook drop.
 * **build-up** — searched *backwards from a drop*, never independently: a rise
   that does not arrive anywhere is a crescendo, and lighting it like a build-up
-  promises a payoff the track never delivers. The start is the point that makes
-  the window most like a ramp (best Pearson correlation with time), not the
-  earliest point that passes a threshold — a window of "flat verse, then riser"
-  passes a threshold and hands back the verse.
+  promises a payoff the track never delivers. Into a `proper` drop it is a
+  phrase: 16 bars, the commonest length people mark, unless a line 4, 8, 24 or
+  32 bars back stands out far more, and never back past the drop before. Into a
+  `hype` accent it is the ramp in the last seconds, if there is one: the start
+  is the point that makes the window most like a ramp (best Pearson correlation
+  with time), not the earliest point that passes a threshold — a window of
+  "flat verse, then riser" passes a threshold and hands back the verse. However
+  long the build-up, the show strobes for its last two bars at most.
 * **break** — a sustained fall, clipped at the next drop inside it, because
   after a breakdown the energy comes back up *at* the drop and an unclipped
   break tells the show to stay pulled back for it.
@@ -558,7 +581,49 @@ python scripts/eval-dynamics.py --compare before.json  # after each change, the 
 python scripts/eval-dynamics.py --split test           # the held-out tracks, at the end
 ```
 
-The baseline, at commit `e8daecc`, on 50 tracks of each (the tuning split):
+**Which bar lines are drops is learned** (`drops.py`). The rules measure one
+step in one energy curve, scaled to the track's own range, and on that scale a
+pop chorus after a quiet verse looks just like a club drop. So each downbeat is
+described by how every part of the spectrum differs across it, over 1 to 16
+bars, and a small set of decision trees scores it. The trees are a 49 KB table
+in the repository: nothing to download and no GPU. A bar line that scores 0.3
+is a `proper` drop. What only the rules found stays as a `hype` accent, unless
+the score rules it out.
+
+```bash
+python scripts/train-drops.py --check   # cross-validates on the cached tuning tracks
+python scripts/train-drops.py           # and writes src/analysis/drop_model.json
+```
+
+Retrain after changing `drops.py`, the frame features or the bands. A model
+scores its own tuning tracks too kindly, so judge it by what `--check` prints,
+or by the held-out tracks. On those (100 of Raveform, 63 of Harmonix):
+
+| | Rules only | Learned |
+|---|---|---|
+| `proper` drop F within a beat | 0.53 | **0.61** |
+| `proper` drops that are drops (precision) | 0.45 | **0.63** |
+| marked drops found as `proper` (recall) | 0.64 | 0.59 |
+| all drops, F within a beat | 0.48 | **0.56** |
+| tracks with no drop given a `proper` one | 95 % | **16 %** |
+| drops of either kind a minute, in music with none | 0.93 | **0.31** |
+
+It misses slightly more real drops than the rules did, and is wrong far less
+often.
+
+Build-ups, on the same 100 held-out Raveform tracks. Only 23 are marked there,
+so read these as rough:
+
+| | Before | Phrases |
+|---|---|---|
+| marked build-ups found, ending on their drop | 8 of 23 | **12 of 23** |
+| start within 2 bars of the marked one | 0 of 23 | **5 of 23** |
+| length, median (marked: 31 s) | 2.0 s | **30 s** |
+
+The start is still the weak part: telling a 16-bar build-up from an 8- or
+32-bar one by how the music changes did worse than always answering 16.
+
+The rules alone, at commit `e8daecc`, on 50 tracks of each (the tuning split):
 
 | Raveform (EDM, drops marked) | |
 |---|---|
@@ -576,8 +641,8 @@ The baseline, at commit `e8daecc`, on 50 tracks of each (the tuning split):
 | tracks with at least one `proper` drop | 94 % |
 | drops on a chorus entry (22 tracks timed) | 33 %, against 5 % by chance |
 
-What that says: the drop detector finds most real drops but reports two for
-every one there is, and in music with no drops it fires about once a minute,
+What that said: the rules find most real drops but report two for
+every one there is, and in music with no drops they fire about once a minute,
 mostly on chorus entries, where the verse-to-chorus lift passes the
 breakdown test. The build-up search finds the last second or two before a drop
 rather than the riser: in EDM the quietest moment before a drop is usually the
@@ -656,7 +721,7 @@ The interface between the two halves. Every event carries the same five fields:
 |---|---|
 | `BEAT` | every tracked beat, with its position in the bar |
 | `BAR` | every downbeat, with its position in the four-bar phrase |
-| `DROP` | `kind` is `proper` (breakdown then sustained slam) or `hype` |
+| `DROP` | `kind` is `proper` (scored as a drop by `drops.py`) or `hype` |
 | `BUILDUP` | a span; `subdivision` is how far the roll actually doubles |
 | `BREAK` | a span where the show should pull back |
 | `SILENCE` | a span the show must go dark for |
@@ -822,7 +887,8 @@ defaults. The ones most worth reaching for:
 | `rhythm.plp_stability_threshold` | 0.60 | tracks with real tempo drift are being tracked rigidly |
 | `structure.min_section_sec` | 8.0 | scene changes feel too frequent (raise) or too sparse (lower) |
 | `structure.max_clusters` | 10 | long-form sets need more sections |
-| `dynamics.drop_min_rise` | 0.22 | drops are missed (lower) or invented (raise) |
+| `dynamics.drop_proper_score` | 0.3 | real drops are missed (lower) or choruses get the big gesture (raise) |
+| `dynamics.drop_min_rise` | 0.22 | `hype` accents are missed (lower) or invented (raise) |
 | `dynamics.drop_density_sec` | 50.0 | roughly one drop per this many seconds is kept |
 | `dynamics.buildup_max_sec` | 16.0 | build-ups run longer or shorter in the genre |
 | `events.beat_min_confidence` | 0.10 | the show is accenting beats it should not trust |

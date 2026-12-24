@@ -214,6 +214,11 @@ function createApplier({ midi, spotify, smtc, live = null, midiClock = null, dee
     if (autoShow && autoShow.restartWorker) autoShow.restartWorker('structure model changed');
   }
 
+  function applyRemote() {
+    console.log(`[analysis] tracks are now analysed ${settings.get('analysis.remoteHost') ? `on ${settings.get('analysis.remoteHost')}` : 'here'}`);
+    if (autoShow && autoShow.restartWorker) autoShow.restartWorker('analysis machine changed');
+  }
+
   function applyGpuMemory() {
     console.log(`[analysis] GPU memory is now ${settings.get('analysis.gpuMemory')}`);
     if (autoShow && autoShow.restartWorker) autoShow.restartWorker('GPU memory changed');
@@ -234,14 +239,14 @@ function createApplier({ midi, spotify, smtc, live = null, midiClock = null, dee
   /**
    * Whether anything leaves the machine (armed.ts, output.setArmed).
    *
-   * Never at start: a server that booted into a show — after a crash
-   * mid-party, or at six in the morning after a power cut — would seize the
+   * Never at start: a server that booted into a show — at six in the morning after a power cut — would seize the
    * WLEDs and the Hue lamps from the house with nobody there. So a stored
    * "armed" is put back to off and said so, and the look the supervisor
    * restores comes back with its transmit off. Disarming also stops the
    * patterns and every voice (the energy effects among them), so the next
    * arming starts from a quiet look rather than mid-strobe; arming plays
-   * nothing by itself.
+   * nothing by itself. The one exception is made after this, by main.ts: a
+   * server that crashed mid-show is armed again (recovery.ts).
    */
   function applyOutputs({ boot = false } = {}) {
     let wanted = !!settings.get('outputs.armed');
@@ -285,6 +290,7 @@ function createApplier({ midi, spotify, smtc, live = null, midiClock = null, dee
     { match: (k) => k === 'analysis.separator', run: applySeparator },
     { match: (k) => k === 'analysis.structureModel', run: applyStructureModel },
     { match: (k) => k === 'analysis.gpuMemory', run: applyGpuMemory },
+    { match: (k) => k.startsWith('analysis.remote'), run: applyRemote },
     { match: (k) => k === 'safety.flashLimit', run: applySafety },
     { match: (k) => k === 'clock.tempoMode', run: applyClock },
     { match: (k) => k === 'outputs.armed', run: applyOutputs },
