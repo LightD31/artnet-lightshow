@@ -119,7 +119,7 @@ BAND_FIELDS = ('name', 'low_hz', 'high_hz', 'envelope', 'raw', 'flux', 'onsets',
                'decay_ms', 'variation', 'rhythmic', 'percussive_ratio', 'importance')
 # Modules that do not feed the stages before dynamics; everything else in
 # src/analysis is in the cache key, so a new module is included by default.
-NOT_UPSTREAM = {'dynamics', 'events', 'structure', 'perception', 'pipeline', 'report', 'songformer', 'tagger',
+NOT_UPSTREAM = {'dynamics', 'drops', 'events', 'structure', 'perception', 'pipeline', 'report', 'songformer', 'tagger',
                 'stems', 'schema', 'live', 'realtime', 'cli', 'model_adapters', 'pulse', 'version'}
 
 
