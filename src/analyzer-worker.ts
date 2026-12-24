@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 
 // Hard ceiling on a single analysis. Without one, a wedged Python process
 // leaves _pending unsettled forever and every queued prefetch waits behind it —
@@ -98,6 +99,25 @@ function compareSlots(a: Pick<Request, 'priority' | 'order'>, b: Pick<Request, '
  */
 function looksLikeReply(line: string, id: number): boolean {
   return new RegExp(`^\\{\\s*"id"\\s*:\\s*${Number(id)}\\s*[,}]`).test(line);
+}
+
+/**
+ * Give way to the show. On a CPU the models keep every core but one busy, and
+ * at equal priority the render thread waits its turn among them: on four cores,
+ * frames ran up to 14 ms late while the next track was analysed. At this
+ * priority the worst was under 5.
+ *
+ * Set as soon as the process exists, because the threads it starts (and on
+ * Windows the interpreter a virtual environment's launcher starts) take the
+ * priority it has then. A machine that refuses still gets its analysis.
+ */
+function yieldToTheShow(pid: number | undefined): void {
+  if (!pid) return;                       // the spawn failed; its 'error' event says so
+  try {
+    os.setPriority(pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch (err) {
+    console.warn(`[analyzer] could not lower the worker's priority: ${messageOf(err)}`);
+  }
 }
 
 /** The track was left behind before its analysis finished. */
@@ -429,6 +449,7 @@ class AnalyzerWorker {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: workerEnv(),
     });
+    yieldToTheShow(proc.pid);
 
     // Every handler is bound to *this* process. A recycled worker takes a
     // moment to die, and in that moment a new one is already running: a
