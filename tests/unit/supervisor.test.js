@@ -49,6 +49,7 @@ test('a crash is followed by a restart that knows it is one; a clean exit ends i
   const [first, second] = runs();
   assert.deepEqual([first.run, first.recover, first.lastExit], [0, '', null]);
   assert.deepEqual([second.run, second.recover, second.lastExit], [1, '1', 'crashed with exit code 3']);
+  assert.deepEqual([second.asked, second.inARow], [false, 1]);
   assert.ok(said.length > 0);
 });
 
@@ -122,6 +123,12 @@ test('servers exit when their supervisor disappears', async (t) => {
   await until('the server noticed', () => endings().length === 1);
   assert.deepEqual(endings(), ['the supervisor has gone']);
   await until('the server is gone', () => { try { process.kill(pid, 0); return false; } catch (_) { return true; } });
+});
+
+test('a supervisor that went before the server listened is noticed all the same', () => {
+  const heard = [];
+  listenToSupervisor({ stop: () => heard.push('stop'), gone: () => heard.push('gone') }, Object.assign(new EventEmitter(), { connected: false }));
+  assert.deepEqual(heard, ['gone']);
 });
 
 test('the server hears a stop, and its supervisor going, over the channel', () => {

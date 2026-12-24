@@ -234,14 +234,14 @@ function createApplier({ midi, spotify, smtc, live = null, midiClock = null, dee
   /**
    * Whether anything leaves the machine (armed.ts, output.setArmed).
    *
-   * Never at start: a server that booted into a show — after a crash
-   * mid-party, or at six in the morning after a power cut — would seize the
+   * Never at start: a server that booted into a show — at six in the morning after a power cut — would seize the
    * WLEDs and the Hue lamps from the house with nobody there. So a stored
    * "armed" is put back to off and said so, and the look the supervisor
    * restores comes back with its transmit off. Disarming also stops the
    * patterns and every voice (the energy effects among them), so the next
    * arming starts from a quiet look rather than mid-strobe; arming plays
-   * nothing by itself.
+   * nothing by itself. The one exception is made after this, by main.ts: a
+   * server that crashed mid-show is armed again (recovery.ts).
    */
   function applyOutputs({ boot = false } = {}) {
     let wanted = !!settings.get('outputs.armed');

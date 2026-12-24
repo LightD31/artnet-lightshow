@@ -732,6 +732,35 @@ button.cb-bpm-num:focus-visible { outline: 2px solid var(--accent); outline-offs
 .perform-arm-state { font-size: 18px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .perform-arm-hint { font-size: 13px; color: var(--muted); text-align: right; }
 .perform-arm-switch.armed .perform-arm-hint { color: var(--text-2); }
+/* Held to disarm: it empties from the right for as long as the hold takes. */
+.perform-arm-switch {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+  background-image: linear-gradient(var(--card), var(--card));
+  background-repeat: no-repeat;
+  background-position: right;
+  background-size: 0 100%;
+}
+.perform-arm-switch.holding { background-size: 100% 100%; transition: background-size var(--hold, 700ms) linear; }
+
+/* The server came back from a crash: on every view until dismissed. */
+.recovery-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 16px 0;
+  padding: 10px 14px;
+  background: rgba(245, 158, 11, .14);
+  border: 2px solid rgba(245, 158, 11, .55);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.recovery-banner p { margin: 0; }
+.recovery-banner .btn { flex: none; min-height: 40px; }
 
 .perform-gate { display: flex; }
 .perform-gate-button {

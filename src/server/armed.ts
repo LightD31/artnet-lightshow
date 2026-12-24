@@ -6,7 +6,8 @@
  * realtime mode, a Hue bridge it streams to is in entertainment mode, and
  * neither answers the house while that lasts. So the outputs are a switch a
  * party arms — Perform, Settings → Show, or POST /api/outputs/arm — and one
- * that is off whenever the server starts, whatever was stored (apply.ts).
+ * that is off whenever the server starts, whatever was stored (apply.ts) —
+ * except seconds after a crash mid-show (recovery.ts).
  *
  * The flag lives on its own because everything reads it: the transmitter
  * through the config it is handed with every frame (transmit.ts), the Hue

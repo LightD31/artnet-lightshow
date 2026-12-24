@@ -42,6 +42,7 @@ import { pythonSetup } from './server/python-setup.ts';
 import * as pythonEnv from './python-env.ts';
 import { installProcessSafetyNet } from './server/guard.ts';
 import { startHealthMonitor } from './server/health.ts';
+import { shouldRearm, noteRecovery } from './server/recovery.ts';
 import { supervision, startHeartbeat, listenToSupervisor, EXIT_CONFIG, EXIT_RESTART } from './server/supervised.ts';
 import { LookStore, currentLook, putBack, resumeAt } from './server/look-store.ts';
 import { configFile } from './server/config-dir.ts';
@@ -197,6 +198,7 @@ const applier = createApplier({
   midi, spotify, smtc, live: liveInput, midiClock, deezer, autoShow, applyPatch,
   broadcast: () => integrations.broadcast(),
 });
+const wasArmed = !!settings.get('outputs.armed');   // applyAll puts it back to off
 applier.applyAll();
 
 // Art-Net, PRO DJ LINK and MIDI are also reachable from the main page and the
@@ -217,9 +219,14 @@ setHooks({ showChanged: () => showStore.scheduleSave() });
 // before the engine's first frame (look-store.ts).
 const lookStore = new LookStore(configFile('look.json'));
 const savedLook = supervised.recovering ? lookStore.load() : undefined;
-if (savedLook && putBack(savedLook)) {
+const lookBack = !!savedLook && putBack(savedLook);
+if (savedLook && lookBack) {
   console.log(`[look] put back the look from ${savedLook.savedAt}, before the restart`);
 }
+// Mid-show, a crash is not the end of the party (recovery.ts).
+const rearm = shouldRearm(supervised, { wasArmed, lookBack });
+if (rearm) applier.applyChanged(settings.update({ outputs: { armed: true } }));
+noteRecovery(supervised, rearm);
 
 // Keep the Spotify session across restarts. Only the refresh token is stored —
 // access tokens last an hour, so one saved at shutdown would be stale by the
@@ -256,8 +263,11 @@ async function resumeAutoShow(auto: NonNullable<NonNullable<typeof savedLook>['a
 }
 if (savedLook?.auto?.running) resumeAutoShow(savedLook.auto).catch((err) => console.warn(`[look] could not resume the auto show: ${messageOf(err)}`));
 
-// Kept every two seconds when it has changed, for the next restart to put back.
-setInterval(() => lookStore.save(currentLook(autoShow, integrations.resolveAutoSource())), 2000).unref();
+// Kept every two seconds when it has changed, for the next restart to put back
+// — and a blackout at once: a crash a second after it must not light the rig.
+const saveLook = () => { lookStore.save(currentLook(autoShow, integrations.resolveAutoSource())); };
+setInterval(saveLook, 2000).unref();
+setHooks({ blackout: saveLook });
 // While Art-Net broadcasts, find the nodes and send each its universes.
 artnetDiscovery.start();
 
