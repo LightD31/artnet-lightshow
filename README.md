@@ -66,10 +66,12 @@ Companion** (with a page of presets for busking), and a REST API.
   random flashes and burst, and a sequencer with punch record — see
   [Effects — Hue Dynamics and Light DJ](#effects--hue-dynamics-and-light-dj)
 
-**Running it from a tablet**
+**Running it, from a laptop or a tablet**
 
-- **Perform view** — the live controls laid out for a thumb, and the view the
-  app opens on: now and next, sync health, the pads (bank A starts with the
+- **Perform view** — the live controls, large enough for a thumb, and the view
+  the app opens on. In a window of 1180×820 or more, one screen holds the armed
+  switch, now and next, sync health, the pads and the first palettes; a phone
+  puts now, next and sync below the pads. It has the pads (bank A starts with the
   energy effects and the strobe, held, each starting on the press; **Edit
   pads** sets any pad to play once or to loop until it is tapped again),
   blackout, tap tempo, **Stop all voices** (the base look continues), the
@@ -355,7 +357,7 @@ and the other four set one up. Bookmarks from before keep working: `#manual`
 opens Effects, `#timeline` Auto Show → Timeline and `#matrix` Perform →
 Matrix.
 
-The header, Perform, Effects and the stage preview share one status line:
+The header, Effects and the stage preview share one status line:
 the base look, the sequence's transport, the voices playing over it and the
 palette override. The highlighted catalogue row is the **base**; a sequence
 or a voice may be playing above it. Perform and Effects list the voices with

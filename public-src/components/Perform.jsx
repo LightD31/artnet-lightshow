@@ -5,7 +5,7 @@ import { api, autoPositionSig, connectedSig, emitTap, followMusic, pick, send } 
 import { clockSource, fmtTime, formatBpm } from '../utils.js';
 import { timelinePosition } from '../timeline-state.js';
 import { useDraft } from '../draft.js';
-import { NowPlaying, PlayingVoices } from './NowPlaying.jsx';
+import { PlayingVoices } from './NowPlaying.jsx';
 import { Pads } from './Pads.jsx';
 import { StrobePad } from './StrobePad.jsx';
 import { activeQueue } from './Queue.jsx';
@@ -17,8 +17,10 @@ import { AudioMeters } from './AudioMeters.jsx';
 import { StrobesOff } from './Photosensitivity.jsx';
 
 /**
- * The view for running a show from a tablet: what a hand needs mid-set, as
- * big as the screen allows, and nothing that needs reading twice.
+ * The view for running a show, from a desktop window or a tablet: what a hand
+ * needs mid-set, and nothing that needs reading twice. What is only read comes
+ * first and small, so that it and the pads and palettes fit one screen
+ * (tests/e2e/layout.spec.js holds it to that).
  *
  *   outputs      armed or not: whether anything leaves the machine at all
  *   strobes      off until the photosensitivity acknowledgement, one tap from it
@@ -27,6 +29,7 @@ import { StrobesOff } from './Photosensitivity.jsx';
  *   pads         two banks of eight, each played as its launch mode says,
  *                the strobe held, blackout, tap tempo and stop all voices
  *   palettes     one tap writes the whole look's colours
+ *   transport    what drives the show, and its start and stop
  *   faders       the master and how hard the generated show pushes
  *
  * Everything here is also on the other views; this is the same controls laid
@@ -144,7 +147,6 @@ function NowNext() {
   return (
     <section class="perform-now" aria-label="Now and next">
       <div class="perform-now-main">
-        <div class="perform-playing"><NowPlaying /></div>
         <span class="perform-kicker">Now</span>
         {track ? (
           <>
@@ -262,30 +264,31 @@ export function Perform() {
   const [tab, setTab] = useSubTab('perform', INSTRUMENTS);
   return (
     <div class="perform-view">
-      <ArmSwitch />
+      <div class="perform-status">
+        <ArmSwitch />
+        <NowNext />
+        <SyncHealth />
+      </div>
       <StrobesOff perform />
-      <Transport />
       <div class="perform-body">
         <div class="perform-controls">
-          <SubTabs view="perform" tabs={INSTRUMENTS} tab={tab} setTab={setTab} label="Instruments" />
-          <SubPanel view="perform" tab={tab}>{tab === 'matrix' ? <Matrix /> : <Pads />}</SubPanel>
-          <PlayingVoices />
           <div class="perform-live-row">
             <StrobePad />
             <Utility />
           </div>
+          <SubTabs view="perform" tabs={INSTRUMENTS} tab={tab} setTab={setTab} label="Instruments" />
+          <SubPanel view="perform" tab={tab}>{tab === 'matrix' ? <Matrix /> : <Pads />}</SubPanel>
           <PaletteStrip />
           <HardwareFit />
         </div>
         <div class="perform-side">
+          <Transport />
           <Faders />
+          {/* Comes and goes with the voices, so it is where nothing below is played. */}
+          <PlayingVoices />
           <AudioMeters />
         </div>
       </div>
-      <section class="perform-music" aria-label="Music and sync">
-        <NowNext />
-        <SyncHealth />
-      </section>
     </div>
   );
 }

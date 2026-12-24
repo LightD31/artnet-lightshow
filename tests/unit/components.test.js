@@ -774,7 +774,8 @@ test('every live status surface renders the shared state', () => {
   });
   const expected = ui.html(ui.h(ui.NowPlaying, {}));
   assert.match(expected, /Clips: Front: Custom pulse/);
-  for (const Component of [ui.Header, ui.Perform, ui.Effects, ui.StagePreview]) {
+  // Perform leaves it to the header, which is on screen above it.
+  for (const Component of [ui.Header, ui.Effects, ui.StagePreview]) {
     assert.ok(ui.html(ui.h(Component, {})).includes(expected));
   }
 });
