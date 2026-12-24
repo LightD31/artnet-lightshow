@@ -2577,6 +2577,24 @@ cues and overrides as much as to the auto show. The header shows **Flash ≤ 3/s
 while it is on. It is off by default: most of what a party rig does is above
 this line.
 
+### Analysing on another computer
+
+A computer with an NVIDIA card can analyse the tracks while a smaller one runs
+the show. The two talk over SSH; nothing new listens on the network.
+
+1. On the other computer: clone this project and set up its analyser
+   (`npm run setup:python`). Keep both on the same version.
+2. From the show computer, `ssh <name>` must log in without asking for
+   anything: a key, and a host you have connected to once before.
+3. In Settings → Analysis, put that name in **Analyse On**, and the project's
+   folder there, from the home folder, in **Folder There**.
+
+Each track's audio is sent down the connection and removed there afterwards.
+When the other computer is off, drops out or cannot analyse a track, the track
+is analysed on this one, so a show still works without it, only slower. The
+analyser's log says which machine is used. It is looked for again before a
+later track, and used once it is back.
+
 ### Seeing what the analyser heard
 
 ```bash

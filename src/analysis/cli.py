@@ -27,6 +27,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 from .config import DEFAULT
 from . import model_adapters, models, pipeline, tagger
@@ -116,7 +117,6 @@ def watch_parent():
     otherwise leave a worker holding a PyTorch model resident forever.
     """
     import threading
-    import time
 
     parent = os.getppid()
 
@@ -153,25 +153,34 @@ def worker_loop(out=None):
     Request:  {"id": <any>, "source": "<path>", "targetDurationSec": <num|null>}
     Response: {"id": <same>, "result": {...}} or {"id": <same>, "error": "..."}
 
+    A request with "bytes": <n> is followed by that many bytes of audio, for a
+    worker on another machine than the file: `source` is then only its name.
+
     One request at a time, in order. The analysis already saturates the CPU
     across BLAS and the thread pools inside it, so serving two at once would
     make both slower and neither would finish first.
     """
     out = out or sys.stdout
     watch_parent()
+    _forget_received()
     _warm_up()
     print('[analyzer] worker ready', file=sys.stderr, flush=True)
 
-    for line in sys.stdin:
+    # Bytes, since audio may come between the lines.
+    requests = getattr(sys.stdin, 'buffer', sys.stdin)
+    for line in iter(requests.readline, requests.read(0)):
         line = line.strip()
         if not line:
             continue
         request_id = None
+        received = None
         try:
             request = json.loads(line)
             request_id = request.get('id')
             source = request.get('source')
             target = request.get('targetDurationSec')
+            if request.get('bytes') is not None:
+                source = received = _receive(requests, source, int(request['bytes']))
             if not source:
                 response = {'id': request_id, 'error': 'missing source'}
             elif not os.path.isfile(source):
@@ -183,12 +192,62 @@ def worker_loop(out=None):
             import traceback
             traceback.print_exc(file=sys.stderr)
             response = {'id': request_id, 'error': str(exc)}
+        finally:
+            if received:
+                _remove(received)
         if models.gpu_fault():
             # A faulted GPU FFT stays broken for the life of the process. The
             # track has its answer; ask for a fresh worker for the next one.
             response['recycle'] = True
         out.write(_encode_reply(response) + '\n')
         out.flush()
+
+
+_RECEIVED = 'lightshow-audio-'
+
+
+def _forget_received(older_than=3600):
+    """
+    Remove copies left by a worker that was killed mid-track, which happens
+    each time the playing track interrupts another. An hour old, so that a
+    worker still busy keeps its own.
+    """
+    folder = tempfile.gettempdir()
+    try:
+        for name in os.listdir(folder):
+            path = os.path.join(folder, name)
+            if name.startswith(_RECEIVED) and time.time() - os.path.getmtime(path) > older_than:
+                _remove(path)
+    except OSError:
+        pass
+
+
+def _receive(stream, name, size):
+    """The audio that follows a request, in a temporary file: its path."""
+    # Only the ending is kept of the name, for the decoder.
+    suffix = os.path.splitext(str(name or ''))[1]
+    if not (suffix[1:].isalnum() and len(suffix) <= 6):
+        suffix = ''
+    handle, path = tempfile.mkstemp(prefix=_RECEIVED, suffix=suffix)
+    left = size
+    with os.fdopen(handle, 'wb') as out:
+        while left > 0:
+            chunk = stream.read(min(left, 1 << 20))
+            if not chunk:
+                break
+            out.write(chunk)
+            left -= len(chunk)
+    if left > 0:
+        _remove(path)
+        raise EOFError('the audio stopped half way')
+    return path
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def _warm_up():
