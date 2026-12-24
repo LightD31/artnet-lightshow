@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import dsp
+from . import drops as learned, dsp
 from .config import DynamicsConfig
 
 
@@ -35,7 +35,8 @@ class Drop:
     breakdown: float
     sustain: float
     snap: str = 'raw'
-    #: 'proper' (breakdown then sustained slam) or 'hype' (impact without one).
+    #: 'proper' (a drop as people mark them, see drops.py) or 'hype' (an impact
+    #: that is not one).
     kind: str = 'hype'
 
     def to_dict(self):
@@ -114,6 +115,64 @@ def _window_mean(curve, centre, span, before):
     return float(np.mean(curve[lo:hi]))
 
 
+class _Levels:
+    """The impact curve measured either side of a frame."""
+
+    def __init__(self, impact, short, long_span, sustain_span):
+        self.impact, self.short, self.long, self.held = impact, short, long_span, sustain_span
+
+    def rise(self, i):
+        return (_window_mean(self.impact, i, self.short, before=False)
+                - _window_mean(self.impact, i, self.short, before=True))
+
+    def breakdown(self, i):
+        return (_window_mean(self.impact, i, self.long, before=False)
+                - _window_mean(self.impact, i, self.long, before=True))
+
+    def sustain(self, i):
+        held = _window_mean(self.impact, i + self.held // 2, self.held, before=False)
+        peak = _window_mean(self.impact, i, self.short, before=False)
+        return dsp.clamp01(held / peak) if peak > 1e-6 else 0.0
+
+
+def judge_drops(candidates, features, bands, impact, rhythm, config: DynamicsConfig):
+    """
+    The rules' candidates and the learned scores (drops.py), as one list.
+
+    A bar line that scores as a drop is a `proper` one, whether the rules saw
+    it or not. What only the rules saw is a `hype` accent, if the scores leave
+    it any chance at all. A track too short to have phrases keeps the rules'
+    answer.
+    """
+    described = learned.describe(features, bands, rhythm.downbeats)
+    if described is None:
+        return candidates
+    downbeats = np.asarray(rhythm.downbeats, dtype=float)
+    scores = learned.score(described[0])
+    times, rate = features.times, features.frame_rate
+    level = _Levels(impact, max(2, int(rate * 1.0)), max(4, int(rate * 4.0)),
+                    max(4, int(rate * config.drop_sustain_sec)))
+
+    found = []
+    for index in learned.pick(downbeats, scores, config.drop_proper_score):
+        t = float(downbeats[index])
+        i = int(np.clip(np.searchsorted(times, t), 0, impact.size - 1))
+        found.append(Drop(
+            # A bare pass is worth a confidence of a half: that is where the
+            # show starts to spend its bigger gestures.
+            t=t, confidence=dsp.clamp01(0.4 + 0.6 * float(scores[index])),
+            rise=max(0.0, level.rise(i)), breakdown=dsp.clamp01(level.breakdown(i) / 0.6),
+            sustain=level.sustain(i), snap='downbeat', kind='proper'))
+    for drop in candidates:
+        if any(abs(drop.t - kept.t) < config.drop_min_gap_sec for kept in found if kept.kind == 'proper'):
+            continue
+        if scores[dsp.nearest_index(downbeats, drop.t)] < config.drop_hype_score:
+            continue
+        drop.kind = 'hype'
+        found.append(drop)
+    return _thin_drops(found, times, config)
+
+
 def detect_drops(impact, times, frame_rate, beats, downbeats, config: DynamicsConfig):
     """
     Find energy transitions that rise hard and hold.
@@ -137,6 +196,7 @@ def detect_drops(impact, times, frame_rate, beats, downbeats, config: DynamicsCo
     short = max(2, int(frame_rate * 1.0))
     long_span = max(4, int(frame_rate * 4.0))
     sustain_span = max(4, int(frame_rate * config.drop_sustain_sec))
+    level = _Levels(impact, short, long_span, sustain_span)
 
     # Rise measured as the step between the second before and the second after.
     rise = np.zeros(impact.size)
@@ -165,15 +225,11 @@ def detect_drops(impact, times, frame_rate, beats, downbeats, config: DynamicsCo
         rise_value = float(rise[i])
         if rise_value < config.drop_min_rise:
             continue
-        after = _window_mean(impact, i, long_span, before=False)
-        before = _window_mean(impact, i, long_span, before=True)
-        breakdown = after - before
+        breakdown = level.breakdown(i)
         if breakdown < config.drop_min_breakdown:
             continue
 
-        held = _window_mean(impact, i + sustain_span // 2, sustain_span, before=False)
-        peak = _window_mean(impact, i, short, before=False)
-        sustain = dsp.clamp01(held / peak) if peak > 1e-6 else 0.0
+        sustain = level.sustain(i)
         if sustain < 0.45:
             continue
 
@@ -212,7 +268,8 @@ def _thin_drops(drops, times, config: DynamicsConfig):
     if not drops:
         return []
     duration = float(times[-1]) if times.size else 0.0
-    ordered = sorted(drops, key=lambda d: -d.confidence)
+    # A drop outranks an accent, however sure the rules were of the accent.
+    ordered = sorted(drops, key=lambda d: (d.kind != 'proper', -d.confidence))
 
     kept = []
     for drop in ordered:
@@ -450,6 +507,7 @@ def analyse(features, bands, rhythm, config: DynamicsConfig = None) -> Dynamics:
 
     drops = detect_drops(impact, times, frame_rate, rhythm.beats,
                          rhythm.downbeats, config)
+    drops = judge_drops(drops, features, bands, impact, rhythm, config)
     buildups = detect_buildups(impact, features, times, frame_rate, drops,
                                rhythm.onsets, config)
     breaks = _clip_breaks(detect_breaks(impact, times, frame_rate, config), drops)

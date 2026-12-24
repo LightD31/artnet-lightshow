@@ -126,6 +126,14 @@ class DynamicsConfig:
     #: Roughly one drop per this many seconds of track is kept, most confident
     #: first. Pop songs do not have eight drops.
     drop_density_sec: float = 50.0
+    #: How much a bar line has to look like the drops people mark (drops.py,
+    #: 0..1) to be a `proper` one, which gets the show's biggest gesture.
+    #: Cross-validated on the tune split: lower finds more of them and is wrong
+    #: more often.
+    drop_proper_score: float = 0.3
+    #: Below this the rules in dynamics.py are not believed either, not even
+    #: for a `hype` accent.
+    drop_hype_score: float = 0.02
     #: Build-up search window before a drop, seconds.
     buildup_max_sec: float = 16.0
     buildup_min_sec: float = 1.5
