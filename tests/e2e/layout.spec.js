@@ -1,14 +1,58 @@
 import { test, expect } from '@playwright/test';
 import { open } from './helpers.js';
 
+/** Runs `check` with the strobes acknowledged, as after the first evening: until then a notice takes a row of Perform. */
+async function acknowledged(request, check) {
+  const { settings } = await (await request.get('/api/settings')).json();
+  const before = !!settings.safety.photosensitivityAcknowledged;
+  await request.post('/api/safety/acknowledge', { data: {} });
+  try { await check(); } finally {
+    await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: before } } });
+  }
+}
+
 test('portrait pads precede strobe, meters and colour libraries', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await open(page, 'perform');
   const pads = await page.locator('.perform-pads').boundingBox();
-  for (const selector of ['.strobe-pad', '.perform-side', '.palette-strip']) {
+  for (const selector of ['.strobe-pad', '.perform-faders', '.perform-audio', '.palette-strip']) {
     expect((await page.locator(selector).boundingBox()).y).toBeGreaterThan(pads.y);
   }
 });
+
+for (const [width, height] of [[1280, 850], [1180, 820]]) {
+  test(`what a show is run from fits one ${width}×${height} screen`, async ({ page, request }) => acknowledged(request, async () => {
+    await page.setViewportSize({ width, height });
+    await open(page, 'perform');
+    // Read first, then played: armed, now and next, sync, the pads, and a row of palettes.
+    for (const selector of ['.perform-arm', '.perform-now', '.perform-sync', '.perform-transport', '.strobe-pad',
+      '.perform-utility', '.perform-pads', '.perform-faders', '.override-pad >> nth=1']) {
+      const box = await page.locator(selector).boundingBox();
+      expect(box.y + box.height, selector).toBeLessThanOrEqual(height);
+      expect(box.x + box.width, selector).toBeLessThanOrEqual(width);
+    }
+  }));
+}
+
+test('a voice starting moves neither the pads nor the palettes', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await open(page, 'perform');
+  const where = async () => [(await page.locator('.perform-pads').boundingBox()).y, (await page.locator('.palette-strip').boundingBox()).y];
+  const before = await where();
+  await request.post('/api/voices', { data: { preset: 'hd.auroraDrift', mode: 'latched' } });
+  try {
+    await expect(page.locator('.playing-voice').first()).toBeVisible();
+    expect(await where()).toEqual(before);
+  } finally { await request.delete('/api/voices'); }
+});
+
+test('a phone reads now and next below the pads', async ({ page, request }) => acknowledged(request, async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'perform');
+  const pads = await page.locator('.perform-pads').boundingBox();
+  expect(pads.y).toBeLessThan(844 / 2 + 60);
+  expect((await page.locator('.perform-now').boundingBox()).y).toBeGreaterThan(pads.y);
+}));
 
 test('landscape blackout and tap fit on the first screen', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });

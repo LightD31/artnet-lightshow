@@ -878,6 +878,27 @@ button.cb-bpm-num:focus-visible { outline: 2px solid var(--accent); outline-offs
 .perform-fader input[type=range]::-webkit-slider-thumb { width: 44px; height: 30px; border-radius: 6px; }
 .perform-fader input[type=range]::-moz-range-thumb { width: 44px; height: 30px; border-radius: 6px; }
 
+/* What is read rather than touched, in one strip above everything else. */
+.perform-status { display: grid; gap: 8px 12px; }
+@media (min-width: 901px) {
+  .perform-status { grid-template-columns: 250px minmax(0, 1fr); }
+  .perform-status > .perform-sync { grid-column: 1 / -1; }
+  .perform-status .perform-arm-switch { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+  .perform-status .perform-arm-hint { text-align: left; }
+  .perform-status .perform-now { padding: 8px 14px; }
+  .perform-status .perform-track { font-size: 20px; }
+  .perform-status .perform-artist { font-size: 14px; }
+  .perform-status .perform-now-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; align-items: baseline; }
+  .perform-status .perform-now-main > :is(.perform-kicker, .perform-progress) { grid-column: 1 / -1; }
+  .perform-status .perform-progress { margin-top: 6px; }
+  .perform-status .perform-chip { min-height: 32px; padding: 2px 12px; }
+  .perform-side { width: 250px; }
+  .perform-side .transport-btn { padding: 8px 4px; font-size: 13px; white-space: nowrap; }
+  .perform-side .perform-faders { justify-content: space-around; }
+  .perform-side .perform-fader input[type=range] { height: 190px; }
+  .perform-body .pad-cell { min-height: 84px; }
+}
+
 /* Clear of the floating shortcuts button. */
 .perform-view { padding-bottom: 48px; }
 
@@ -886,12 +907,19 @@ button.cb-bpm-num:focus-visible { outline: 2px solid var(--accent); outline-offs
   /* Keep the pads before the meters and colour libraries. */
   .perform-body { display: flex; flex-direction: column; align-items: stretch; }
   .perform-controls { display: contents; }
+  .perform-side { display: contents; }
+  .perform-side > * { order: 3; }
+  .perform-side > .perform-transport { order: -1; }
   .perform-pads { order: 1; }
   .perform-live-row { order: 2; }
-  .perform-side { order: 3; }
   .perform-override { order: 4; }
   .perform-faders { justify-content: center; }
   .perform-fader input[type=range] { height: 240px; }
+}
+/* A phone has no room to read above the pads: only the switch stays there. */
+@media (max-width: 560px), (max-width: 900px) and (orientation: landscape) {
+  .perform-status { display: contents; }
+  .perform-status > :not(.perform-arm) { order: 1; }
 }
 @media (max-width: 560px) {
   .perform-pads { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -3884,7 +3912,7 @@ input[type=range]::-moz-range-thumb {
   min-height: 44px; min-width: 56px; padding: 0 14px; border-radius: var(--radius-lg);
   background: var(--card); color: var(--text); border: 1px solid var(--border-hi); font-weight: 600;
 }
-.pad-bank[aria-selected="true"], .pad-edit-toggle[aria-pressed="true"] { background: var(--accent-fill); border-color: var(--accent); }
+.pad-bank[aria-selected="true"], .pad-edit-toggle[aria-pressed="true"] { background: var(--accent-fill); border-color: var(--accent); color: #fff; }
 .pad-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 /* Large targets; the accent is the pad's own colour from the layout. */
 .pad-cell {
@@ -3921,7 +3949,7 @@ input[type=range]::-moz-range-thumb {
 .strobe-gear { font-size: 1.4rem; }
 .perform-live-row { display: grid; gap: 12px; }
 @media (min-width: 901px) and (orientation: landscape) {
-  .perform-live-row { order: -1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .perform-live-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .perform-live-row .perform-pad { min-height: 88px; }
   .perform-live-row .perform-pad-name { font-size: 16px; }
   .perform-live-row .strobe-pad { gap: 6px; }
@@ -4031,7 +4059,7 @@ input[type=range]::-moz-range-thumb {
 .transport-lanes { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .transport-lanes .lane-name { color: var(--muted); }
 .transport-error { margin: 0; color: #f87171; font-size: 13px; }
-.perform-side { display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 901px) { .perform-side { display: flex; flex-direction: column; gap: 12px; } }
 .perform-override { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .override-pad { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 88px; min-height: 56px; padding: 6px 8px; border-radius: var(--radius-lg); border: 2px solid var(--border-hi); background: transparent; color: inherit; }
 .override-pad.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
@@ -4140,16 +4168,14 @@ input[type=range]::-moz-range-thumb {
 .app-header { flex-wrap: wrap; row-gap: 4px; }
 .header-now { flex: 1 0 100%; min-width: 0; font-size: 11px; }
 .header-now .now-playing { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.perform-playing { margin-bottom: 8px; font-size: 13px; }
 .playing-voices { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .playing-voice { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
 .playing-voice button { min-height: 44px; }
-@media (max-width: 900px) { .perform-controls > .playing-voices { order: 2; } }
+@media (max-width: 900px) { .perform-side > .playing-voices { order: 2; } }
 
 .transport-compact { border: 0; padding: 0; background: transparent; }
 .transport-compact .transport-btn { min-height: 44px; white-space: nowrap; }
 .perform-controls > .sub-panel { min-width: 0; }
-.perform-music { display: grid; gap: 12px; }
 .seq-top > .perform-transport { flex: 1; min-width: min(100%, 260px); }
 @media (max-width: 900px) {
   .perform-controls > .sub-tabs { order: 0; }
